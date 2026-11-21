@@ -9,13 +9,23 @@ from ..db import get_db
 from ..deps import get_current_profile, require_private_access
 from ..models import Memory, Profile, Report, Room
 from ..schemas import MemoryCreate, MemoryUpdate, memory_out
-from ..services.privacy import visible_memories
+from ..services.privacy import couple_profile_ids, visible_memories
+from ..services.reports import public_payload
 
 router = APIRouter(prefix="/memories", tags=["memories"])
 
 
-def _couple_profile_ids(db: DbSession, couple_id: int) -> set[int]:
-    return {profile_id for (profile_id,) in db.query(Profile.id).filter(Profile.couple_id == couple_id)}
+def _reset_partner_approval(db: DbSession, memory: Memory, author_id: int) -> None:
+    """A changed shared memory needs the other partner's approval again.
+
+    The author's own approval is kept: they are the one asserting the new
+    text, and the model stores approvals per profile, so it is safe to keep.
+    """
+    previous = set(memory.approvals or [])
+    approvals = {author_id} if author_id in previous else set()
+    required = couple_profile_ids(db, memory.couple_id)
+    memory.approvals = sorted(approvals & required)
+    memory.status = "saved" if required.issubset(approvals) else "suggested"
 
 
 def _get_owned(memory_id: int, profile: Profile, db: DbSession) -> Memory:
@@ -55,7 +65,7 @@ def memory_suggestions(
 
     existing = {memory.content.strip().lower() for memory in visible_memories(db, profile, include_archived=True)}
     suggestions = []
-    for item in (report.payload or {}).get("suggested_memories", []):
+    for item in public_payload(db, report).get("suggested_memories", []):
         content = str(item.get("content", "")).strip()
         if content and content.lower() not in existing:
             suggestions.append(
@@ -111,7 +121,7 @@ def approve_memory(
     approvals = set(memory.approvals or [])
     approvals.add(profile.id)
     memory.approvals = sorted(approvals)
-    required = _couple_profile_ids(db, profile.couple_id)
+    required = couple_profile_ids(db, profile.couple_id)
     if required.issubset(approvals):
         memory.status = "saved"
     db.commit()
@@ -128,7 +138,13 @@ def update_memory(
 ):
     memory = _get_owned(memory_id, profile, db)
     if payload.content is not None:
-        memory.content = payload.content.strip()
+        content = payload.content.strip()
+        # Only a real change to the shared text invalidates the partner's
+        # approval; re-saving identical text or archiving must not.
+        if content != memory.content:
+            memory.content = content
+            if memory.scope == "shared":
+                _reset_partner_approval(db, memory, profile.id)
     if payload.archived is not None:
         memory.archived = payload.archived
     db.commit()

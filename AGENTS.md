@@ -22,8 +22,21 @@
   (`src/lib/privateAuth.ts`) and re-locks on reload or profile switch.
 - Reports are assembled from `ReportContext` allow-listed fields. Private onboarding notes
   and memories must never be added to that context.
-- Verbatim quotes require both partners' consent (`Session.transcript_consent`); the
-  stripping happens in `services/reports.py::_drop_verbatim`.
+- Joint AI output (reports, question generation, report readers) must read memories through
+  `services/privacy.py::approved_shared_memories`, never `visible_memories`. The latter is
+  viewer-relative on purpose (authors see their own pending memories) and must never feed
+  anything both partners can read.
+- Every report payload leaves through `services/reports.py::report_view` /
+  `progress_view`, which re-check `Session.transcript_consent` in the database. Do not read
+  `report.payload` directly in a router: that bypasses the consent gate.
+- Without transcript consent the report is rebuilt from server-authored text
+  (`_consent_safe_payload`). Provider prose is discarded wholesale rather than filtered,
+  because a paraphrase can reveal an answer without repeating a word.
+- `Report.session_overview` is server-owned metadata; `_normalize` overwrites whatever the
+  provider returns so a model cannot write prose into the report header.
+- Transcript material requires both partners' consent (`Session.transcript_consent`).
+  Withdrawal is handled in `routers/sessions.py::set_consent` via
+  `services/reports.py::scrub_session_reports`, so the stored row is rewritten too.
 - AI providers implement `build_questions` / `build_report` in `app/ai/base.py`. Provider
   failures must fall back to the heuristic, never break a session.
 - New room-scoped data needs a `room_id` filter and cascade cleanup; room isolation is a
@@ -31,10 +44,9 @@
 
 ## Known open findings
 
-`backend/tests/test_audit.py` keeps unresolved audit findings as `xfail` with the finding id
-in the reason (H2 pending shared memory in report context, M1 approval reset on edit,
-M2 consent value validation, H4 provider prose bypassing the consent gate). Remove the
-marker when the finding is fixed.
+All audit findings from the first review (C1, C2, H1, H2, M1, M2, H4) are fixed and
+`backend/tests/test_audit.py` now holds only real assertions. Add a new `xfail` (with the
+finding id in the reason) only for a newly discovered gap, and remove it when fixed.
 
 ## PIN unlock throttling (fixed finding H1)
 

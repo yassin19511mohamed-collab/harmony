@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..db import get_db
 from ..deps import get_current_profile
 from ..models import Profile, Report
-from ..schemas import report_out
+from ..services.reports import report_view
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -23,7 +23,7 @@ def list_reports(
     if room_id is not None:
         query = query.filter(Report.room_id == room_id)
     reports = query.order_by(Report.id.desc()).limit(50).all()
-    return {"reports": [report_out(report) for report in reports]}
+    return {"reports": [report_view(db, report) for report in reports]}
 
 
 @router.get("/{report_id}")
@@ -35,4 +35,4 @@ def get_report(
     report = db.get(Report, report_id)
     if report is None or report.couple_id != profile.couple_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Report not found")
-    return {"report": report_out(report)}
+    return {"report": report_view(db, report)}

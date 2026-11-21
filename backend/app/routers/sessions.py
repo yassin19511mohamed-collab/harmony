@@ -11,14 +11,14 @@ from ..models import Couple, Profile, Question, Report, Room, SafetyCheck, Sessi
 from ..schemas import (
     AnswerIn,
     ComprehensionIn,
+    ConsentIn,
     SafetyCheckIn,
     SessionCreate,
-    report_out,
     session_out,
 )
 from ..services import safety as safety_service
 from ..services import sessions as session_service
-from ..services.reports import generate_report
+from ..services.reports import generate_report, report_view, scrub_session_reports
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -100,7 +100,7 @@ def _state(db: DbSession, session: Session, profile: Profile) -> dict:
             else session.transcript_consent_a,
             "both": session.transcript_consent,
         },
-        "report": report_out(report) if report else None,
+        "report": report_view(db, report) if report else None,
     }
 
 
@@ -148,19 +148,22 @@ def get_session(
 @router.post("/{session_id}/consent")
 def set_consent(
     session_id: int,
-    payload: dict,
+    payload: ConsentIn,
     profile: Profile = Depends(get_current_profile),
     couple: Couple = Depends(get_couple),
     db: DbSession = Depends(get_db),
 ):
     session = _get_session(session_id, couple, db)
     _require_speaker(session, profile)
-    consent = bool(payload.get("transcript_consent", False))
+    consent = payload.transcript_consent
     if profile.id == session.first_speaker_id:
         session.transcript_consent_a = consent
     else:
         session.transcript_consent_b = consent
     session.transcript_consent = session.transcript_consent_a and session.transcript_consent_b
+    if not session.transcript_consent:
+        # Withdrawal must not leave verbatim text on disk (audit finding H4).
+        scrub_session_reports(db, session)
     session_service.log_event(
         db, session, "consent_updated", profile_id=profile.id, consent=consent
     )
@@ -354,7 +357,7 @@ def advance(
         report = generate_report(db, session)
         db.commit()
         db.refresh(session)
-        return {**_state(db, session, profile), "report": report_out(report)}
+        return {**_state(db, session, profile), "report": report_view(db, report)}
     else:
         raise HTTPException(status.HTTP_409_CONFLICT, "There is nothing to advance")
 
@@ -386,7 +389,7 @@ def end_early(
         report = generate_report(db, session)
         db.commit()
         db.refresh(session)
-        return {"ended": True, "report": report_out(report)}
+        return {"ended": True, "report": report_view(db, report)}
 
     session.status = "cancelled"
     db.commit()
@@ -407,4 +410,4 @@ def get_report(
     )
     if report is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No report for this session yet")
-    return {"report": report_out(report)}
+    return {"report": report_view(db, report)}

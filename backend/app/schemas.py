@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 SUPPORTED_LANGUAGES = {"en", "ar", "ar-EG", "ar-SA"}
 Language = Literal["en", "ar", "ar-EG", "ar-SA"]
@@ -83,6 +83,12 @@ class SafetyCheckIn(BaseModel):
 class SessionCreate(BaseModel):
     room_id: int
     transcript_consent: bool = False
+
+
+class ConsentIn(BaseModel):
+    # StrictBool on purpose: a loose ``bool`` turns the string "false" into
+    # a truthy value, which would record consent the partner never gave.
+    transcript_consent: StrictBool
 
 
 class AnswerIn(BaseModel):
@@ -184,14 +190,16 @@ def session_out(session, *, questions: list | None = None, reveal_answers_for: i
     return payload
 
 
-def report_out(report) -> dict:
+def report_out(report, payload: dict | None = None) -> dict:
+    """Serialise a report. ``payload`` lets the caller pass a consent-checked body."""
+    body = dict(report.payload or {}) if payload is None else dict(payload)
     return {
         "id": report.id,
         "session_id": report.session_id,
         "room_id": report.room_id,
         "generated_by": report.generated_by,
         "created_at": iso(report.created_at),
-        **report.payload,
+        **body,
     }
 
 

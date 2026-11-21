@@ -2,6 +2,17 @@
 
 These helpers are the single source of truth for what may cross from one
 partner to the other. Routers and the AI layer must go through them.
+
+Two different questions are answered here, and mixing them up is how private
+data leaks:
+
+``visible_memories`` - *what may this viewer see in their own interface?* It
+is viewer-relative on purpose: an author may see their own memory while it is
+still waiting for the partner's approval.
+
+``approved_shared_memories`` - *what may joint AI output be built from?* It
+is viewer-independent and strict: both partners must have approved the
+memory. Anything joint (reports, question generation) must use this one.
 """
 
 from __future__ import annotations
@@ -48,6 +59,11 @@ def partner_shared_topics(db: DbSession, partner: Profile) -> list[str]:
     return sorted({answer.topic_key for answer in shared_answers(db, partner)})
 
 
+def couple_profile_ids(db: DbSession, couple_id: int) -> set[int]:
+    rows = db.query(Profile.id).filter(Profile.couple_id == couple_id)
+    return {profile_id for (profile_id,) in rows}
+
+
 def visible_memories(
     db: DbSession,
     viewer: Profile,
@@ -60,6 +76,10 @@ def visible_memories(
 
     ``include_private=False`` is used by endpoints that also serve ordinary
     (non-unlocked) requests, so those callers only ever see shared memories.
+
+    This is a *viewer* view: the author always sees their own shared memory,
+    including while it waits for approval. Never feed the result into joint AI
+    output; use ``approved_shared_memories`` for that.
     """
     query = db.query(Memory).filter(Memory.couple_id == viewer.couple_id)
     if room_id is not None:
@@ -67,6 +87,7 @@ def visible_memories(
     if not include_archived:
         query = query.filter(Memory.archived.is_(False))
 
+    required = couple_profile_ids(db, viewer.couple_id)
     visible: list[Memory] = []
     for memory in query.order_by(Memory.created_at.desc()).all():
         if memory.scope == "private":
@@ -74,19 +95,47 @@ def visible_memories(
                 visible.append(memory)
             continue
         if memory.owner_profile_id == viewer.id:
-            # Authors can always see their own shared memory, including while
-            # it is still waiting for the partner's approval.
             visible.append(memory)
             continue
-        approvals = memory.approvals or []
-        couple_profile_ids = {
-            profile_id for (profile_id,) in db.query(Profile.id).filter(
-                Profile.couple_id == viewer.couple_id
-            )
-        }
-        if viewer.id in approvals and couple_profile_ids.issubset(set(approvals)):
+        approvals = set(memory.approvals or [])
+        if viewer.id in approvals and required.issubset(approvals):
             visible.append(memory)
     return visible
+
+
+def approved_shared_memories(
+    db: DbSession,
+    couple_id: int,
+    *,
+    room_id: int | None = None,
+    limit: int | None = None,
+) -> list[Memory]:
+    """Shared memories that *both* partners approved.
+
+    This is the only memory source joint AI output may read.
+    ``status`` is a cached derivation of the approvals, so both are checked:
+    a stale ``saved`` flag on a memory whose approval list is incomplete is
+    still excluded.
+    """
+    required = couple_profile_ids(db, couple_id)
+    if not required:
+        return []
+
+    query = db.query(Memory).filter(
+        Memory.couple_id == couple_id,
+        Memory.scope == "shared",
+        Memory.status == "saved",
+        Memory.archived.is_(False),
+    )
+    if room_id is not None:
+        query = query.filter(Memory.room_id == room_id)
+
+    approved = [
+        memory
+        for memory in query.order_by(Memory.created_at.desc(), Memory.id.desc()).all()
+        if required.issubset(set(memory.approvals or []))
+    ]
+    return approved[:limit] if limit is not None else approved
 
 
 def can_view_memory(db: DbSession, viewer: Profile, memory: Memory) -> bool:

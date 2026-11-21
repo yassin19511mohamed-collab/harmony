@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session as DbSession
 from ..db import get_db
 from ..deps import get_couple, get_current_profile, has_private_access
 from ..models import Agreement, Couple, Memory, Profile, Report, Room, Session
-from ..schemas import agreement_out, memory_out, report_out, room_out
+from ..schemas import agreement_out, memory_out, room_out
 from ..services.privacy import visible_memories
+from ..services.reports import progress_view, report_view
 
 router = APIRouter(tags=["dashboard"])
 
@@ -52,7 +53,7 @@ def activity(
     )
     for report in reports:
         room = db.get(Room, report.room_id)
-        progress = (report.payload or {}).get("progress", {})
+        progress = progress_view(db, report)
         items.append(
             {
                 "kind": "report",
@@ -60,8 +61,8 @@ def activity(
                 "at": report.created_at.isoformat(),
                 "room_id": report.room_id,
                 "room_title": room.title if room else "",
-                "indicator": progress.get("indicator"),
-                "summary": progress.get("summary", ""),
+                "indicator": progress["indicator"],
+                "summary": progress["summary"],
             }
         )
 
@@ -127,7 +128,7 @@ def overview(
             {
                 **room_out(room),
                 "session_count": session_count,
-                "progress_indicator": (last_report.payload or {}).get("progress", {}).get("indicator")
+                "progress_indicator": progress_view(db, last_report)["indicator"]
                 if last_report
                 else None,
                 "last_report_at": last_report.created_at.isoformat() if last_report else None,
@@ -153,7 +154,7 @@ def overview(
         "couple": {"id": couple.id, "name": couple.name},
         "profile": {"id": profile.id, "display_name": profile.display_name},
         "rooms": room_cards,
-        "recent_reports": [report_out(report) for report in latest_reports],
+        "recent_reports": [report_view(db, report) for report in latest_reports],
         "memories": [memory_out(memory, profile.id) for memory in memories],
         "agreements": [agreement_out(agreement) for agreement in agreements],
     }

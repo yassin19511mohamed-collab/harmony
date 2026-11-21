@@ -37,8 +37,8 @@ HARMONY_DATABASE_URL=sqlite:///./data/harmony.db \
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-`HARMONY_SECRET_KEY` signs profile tokens. Development falls back to a placeholder key; with
-`HARMONY_ENV=production` the app refuses to start unless you set a real one. The SQLite file
+`HARMONY_SECRET_KEY` signs profile tokens. Development and tests fall back to a placeholder
+key and log a warning; production refuses to start unless the key is real. The SQLite file
 lives in `backend/data/` and is git-ignored.
 
 ### 2. Frontend
@@ -66,8 +66,8 @@ All settings are environment variables (see `.env.example`):
 
 | Variable                   | Default                        | Notes                                              |
 | -------------------------- | ------------------------------ | -------------------------------------------------- |
-| `HARMONY_ENV`              | `development`                  | `production` enforces a real secret key             |
-| `HARMONY_SECRET_KEY`       | –                              | Signs profile tokens; required outside tests        |
+| `HARMONY_ENV`              | `development`                  | One of `development`, `dev`, `test`, `testing`, `production`, `prod`; anything else is refused |
+| `HARMONY_SECRET_KEY`       | dev placeholder                | Signs profile tokens; in production it must be ≥32 characters and not a placeholder |
 | `HARMONY_DATABASE_URL`     | `sqlite:///./data/harmony.db`  | Any SQLAlchemy URL                                 |
 | `HARMONY_CORS_ORIGINS`     | `http://localhost:5173,...`    | Comma-separated                                    |
 | `HARMONY_TOKEN_TTL_MINUTES`| `480`                          | Profile token lifetime                             |
@@ -79,6 +79,23 @@ All settings are environment variables (see `.env.example`):
 
 The heuristic provider needs no key and no network. If the configured provider raises or
 times out, sessions fall back to the heuristic so a couple is never left mid-session.
+
+### Production checklist
+
+Configuration fails closed: a misconfigured deployment stops instead of running with a
+publicly known signing key.
+
+| Variable | Required in production | Notes |
+| -------- | ---------------------- | ----- |
+| `HARMONY_ENV` | yes | `production` or `prod`. Unknown values are rejected. |
+| `HARMONY_SECRET_KEY` | yes | ≥32 characters, not the development placeholder. Generate with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. |
+| `HARMONY_DATABASE_URL` | recommended | Point at PostgreSQL rather than the local SQLite file. |
+| `HARMONY_CORS_ORIGINS` | yes | Only the origins that actually serve the app. |
+| `HARMONY_AI_API_KEY` | only for `HARMONY_AI_PROVIDER=openai` | Never sent to the browser. |
+
+In production, unhandled errors return `{"detail": "Internal server error", "request_id": ...}`
+and the details go to the server log only. Outside production the response keeps the
+exception type and message to make local debugging practical.
 
 ## How privacy is enforced
 
@@ -97,11 +114,18 @@ receives data it is not allowed to show.
   partner explicitly shares them.
 - **Memory approval.** A memory is `private` or `shared`. Shared memories start as
   `pending` and become visible to the partner only after both approve. Approval is checked
-  server-side on read as well as on write.
+  server-side on read as well as on write. Joint AI output (reports and question
+  generation) uses a stricter query that requires both approvals and ignores a stale
+  `saved` flag, so a pending memory cannot reach a partner through an AI answer. Editing
+  the text of a shared memory drops the other partner's approval and sends it back to
+  `pending`; archiving or re-saving identical text keeps it.
 - **Verbatim quotes.** Each partner separately consents to keeping exact wording in the
-  joint report. Without both consents the report is generated, but facts, quotes, and
-  per-perspective highlights are removed and an uncertainty note explains why. Answers are
-  still used to write the report.
+  joint report. Without both consents the report is still produced, but it is rebuilt from
+  server-authored content: the provider's prose is discarded for every field, not just
+  quotes, because a model can restate an answer without reusing its words. Consent is
+  re-read from the database before the report is saved and again before any report payload
+  is returned; withdrawing consent rewrites the stored report. Only the coarse progress
+  indicator survives, because it carries no content.
 - **Safety.** The check-in answers are never returned to the partner. A high-risk answer
   blocks the joint session for both partners and returns individual guidance and resources
   to the person who reported it.

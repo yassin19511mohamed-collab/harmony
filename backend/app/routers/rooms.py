@@ -15,10 +15,10 @@ from ..schemas import (
     RoomUpdate,
     agreement_out,
     memory_out,
-    report_out,
     room_out,
 )
 from ..services.privacy import visible_memories
+from ..services.reports import progress_view, report_view
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
@@ -122,8 +122,7 @@ def room_detail(
         {
             "session_id": report.session_id,
             "created_at": report.created_at.isoformat(),
-            "indicator": (report.payload or {}).get("progress", {}).get("indicator", "unchanged"),
-            "summary": (report.payload or {}).get("progress", {}).get("summary", ""),
+            **progress_view(db, report),
         }
         for report in reports
     ]
@@ -140,7 +139,7 @@ def room_detail(
             }
             for session in sessions
         ],
-        "reports": [report_out(report) for report in reports],
+        "reports": [report_view(db, report) for report in reports],
         "memories": [memory_out(memory, profile.id) for memory in memories],
         "agreements": [agreement_out(agreement) for agreement in agreements],
         "progress": progress,

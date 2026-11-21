@@ -1,14 +1,12 @@
 """Security and privacy audit tests.
 
 Each test states the guarantee the product claims, so a regression shows up as
-a failing test rather than as a report that silently leaks something. Tests
-marked ``xfail`` document a known gap found during the audit; they flip to
-``XPASS`` once the gap is fixed.
+a failing test rather than as a report that silently leaks something. All
+findings from the first review are fixed, so there are no ``xfail`` markers
+left; add one (with the finding id) only for a newly discovered gap.
 """
 
 from __future__ import annotations
-
-import pytest
 
 from app.security import create_token
 
@@ -368,30 +366,71 @@ def test_deleted_profile_token_stops_working(client, couple):
 # --- Known gaps found during the audit (xfail until fixed) -------------------
 
 
-@pytest.mark.xfail(
-    reason="Audit finding H2: pending shared memories enter the report context via the author's view",
-    strict=True,
-)
 def test_pending_shared_memory_never_enters_report_context(client, couple):
+    """H2: joint AI context needs both approvals, not just the author's view."""
     from app.db import SessionLocal
     from app.models import Profile, Session
     from app.services.reports import build_report_context
+    from app.services.sessions import build_question_context
 
-    aya = couple["private_headers"]["Aya"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     room_id = couple["rooms"]["Communication Issues"]["id"]
-    client.post(
+    pending = client.post(
         "/api/memories",
         headers=aya,
         json={"content": "Pending plan: move to Alexandria.", "room_id": room_id, "scope": "shared"},
-    )
+    ).json()["memory"]
+    approved = client.post(
+        "/api/memories",
+        headers=aya,
+        json={"content": "Agreed: a ten minute check-in.", "room_id": room_id, "scope": "shared"},
+    ).json()["memory"]
+    assert client.post(f"/api/memories/{approved['id']}/approve", headers=bassem).status_code == 200
+
+    # The author still sees their own pending memory in their private interface.
+    mine = client.get("/api/memories", headers=aya).json()["memories"]
+    assert any(memory["id"] == pending["id"] for memory in mine)
+    # The partner does not see it until they approve.
+    theirs = client.get("/api/memories", headers=bassem).json()["memories"]
+    assert not any(memory["id"] == pending["id"] for memory in theirs)
+
     session_id = _session(client, couple)
 
     with SessionLocal() as db:
         session = db.get(Session, session_id)
-        first = db.get(Profile, session.first_speaker_id)
-        assert first.display_name == "Aya"
         ctx = build_report_context(db, session)
         assert not any("Alexandria" in memory for memory in ctx.room_memories)
+        # Approved memories must still be used: the fix must not remove them.
+        assert any("ten minute check-in" in memory for memory in ctx.room_memories)
+
+        first = db.get(Profile, session.first_speaker_id)
+        second = db.get(Profile, session.second_speaker_id)
+        questions = build_question_context(db, session, first, second)
+        assert not any("Alexandria" in memory for memory in questions.room_memories)
+        assert any("ten minute check-in" in memory for memory in questions.room_memories)
+
+
+def test_stale_saved_flag_without_both_approvals_is_excluded(client, couple):
+    """H2: ``status`` is only a cache; the approval list is what decides."""
+    from app.db import SessionLocal
+    from app.models import Memory
+    from app.services.privacy import approved_shared_memories
+
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
+    memory = client.post(
+        "/api/memories",
+        headers=aya,
+        json={"content": "Half-approved statement.", "scope": "shared"},
+    ).json()["memory"]
+    client.post(f"/api/memories/{memory['id']}/approve", headers=bassem)
+
+    with SessionLocal() as db:
+        stored = db.get(Memory, memory["id"])
+        assert stored.status == "saved"
+        # Simulate a stale flag written by an older code path or a bad migration.
+        stored.approvals = [couple["profiles"]["Aya"]["id"]]
+        db.commit()
+        assert approved_shared_memories(db, stored.couple_id) == []
 
 
 def test_pin_unlock_is_rate_limited(client, couple):
@@ -407,35 +446,81 @@ def test_pin_unlock_is_rate_limited(client, couple):
     assert 429 in statuses, "brute-force attempts should be throttled"
 
 
-@pytest.mark.xfail(
-    reason="Audit finding M1: editing an approved shared memory keeps the partner's approval",
-    strict=True,
-)
 def test_editing_approved_memory_resets_partner_approval(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    """M1: new shared text needs a fresh approval from the other partner."""
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
+    aya_id, bassem_id = couple["profiles"]["Aya"]["id"], couple["profiles"]["Bassem"]["id"]
     memory = client.post(
         "/api/memories",
         headers=aya,
         json={"content": "Original agreement.", "scope": "shared"},
     ).json()["memory"]
     client.post(f"/api/memories/{memory['id']}/approve", headers=bassem)
-    client.patch(f"/api/memories/{memory['id']}", headers=aya, json={"content": "Something else entirely."})
+
+    edited = client.patch(
+        f"/api/memories/{memory['id']}", headers=aya, json={"content": "Something else entirely."}
+    ).json()["memory"]
+
+    assert edited["status"] == "suggested"
+    assert edited["approvals"] == [aya_id], "the author keeps their own approval"
     partner_view = client.get("/api/memories", headers=bassem).json()["memories"]
     assert partner_view == [], "edited content needs fresh approval"
 
+    # The partner must approve the new text before either of them sees it as agreed.
+    again = client.post(f"/api/memories/{memory['id']}/approve", headers=bassem).json()
+    assert again["fully_approved"] is True
+    assert again["memory"]["approvals"] == sorted([aya_id, bassem_id])
+    assert len(client.get("/api/memories", headers=bassem).json()["memories"]) == 1
 
-@pytest.mark.xfail(
-    reason="Audit finding M2: consent endpoint accepts non-boolean values",
-    strict=True,
-)
+
+def test_editing_shared_memory_keeps_approval_when_content_is_unchanged(client, couple):
+    """M1: metadata-only changes and no-op saves must not reset approval."""
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
+    memory = client.post(
+        "/api/memories",
+        headers=aya,
+        json={"content": "Keep this text.", "scope": "shared"},
+    ).json()["memory"]
+    client.post(f"/api/memories/{memory['id']}/approve", headers=bassem)
+
+    same_text = client.patch(
+        f"/api/memories/{memory['id']}", headers=aya, json={"content": "Keep this text.  "}
+    ).json()["memory"]
+    archived = client.patch(
+        f"/api/memories/{memory['id']}", headers=aya, json={"archived": True}
+    ).json()["memory"]
+
+    for view in (same_text, archived):
+        assert view["status"] == "saved"
+        assert len(view["approvals"]) == 2
+
+
 def test_consent_rejects_non_boolean_payload(client, couple):
+    """M2: a string must never be coerced into consent.
+
+    The previous ``bool(payload.get(...))`` turned the string "false" into a
+    truthy value, so a buggy client could record consent nobody gave.
+    """
     session_id = _session(client, couple)
-    response = client.post(
+    for value in ("false", "true", 0, 1, None):
+        response = client.post(
+            f"/api/sessions/{session_id}/consent",
+            headers=couple["headers"]["Aya"],
+            json={"transcript_consent": value},
+        )
+        assert response.status_code == 422, f"{value!r} should be rejected"
+
+    # Real booleans still work and still require both partners.
+    assert client.post(
         f"/api/sessions/{session_id}/consent",
         headers=couple["headers"]["Aya"],
-        json={"transcript_consent": "false"},
-    )
-    assert response.status_code == 422
+        json={"transcript_consent": True},
+    ).json()["transcript_consent"] is False
+    assert client.post(
+        f"/api/sessions/{session_id}/consent",
+        headers=couple["headers"]["Bassem"],
+        json={"transcript_consent": True},
+    ).json()["transcript_consent"] is True
 
 
 def test_malformed_tokens_are_rejected_as_401(client, couple):
@@ -465,23 +550,101 @@ def test_malformed_tokens_are_rejected_as_401(client, couple):
         assert "Error" not in response.text
 
 
-@pytest.mark.xfail(
-    reason="Audit finding H4: provider prose can carry exact wording past the consent gate",
-    strict=True,
-)
-def test_provider_prose_cannot_bypass_transcript_consent(client, couple, monkeypatch):
+def _leaky_provider(tag: str):
+    """A provider that stuffs a marker into every free-text report field."""
     from app.ai.base import ReportContext
-    from app.services import reports as report_service
 
-    class QuotingProvider:
+    class LeakyProvider:
         name = "stub"
 
         def build_report(self, ctx: ReportContext) -> dict:
             return {
+                "session_overview": {"room": f"overview {tag}"},
+                "positive_aspects": [f"positive {tag}"],
                 "perspectives": [
                     {
                         "name": speaker.name,
-                        "summary": f'{speaker.name} said: "{EXACT}"',
+                        "summary": f'summary {tag}: "{tag}"',
+                        "highlights": [f"highlight {tag}"],
+                    }
+                    for speaker in ctx.speakers
+                ],
+                "shared_concerns": [f"concern {tag}"],
+                "possible_misunderstandings": [f"misunderstanding {tag}"],
+                "areas_to_improve": [f"improvement {tag}"],
+                "practical_suggestions": [f"suggestion {tag}"],
+                "agreements_next_steps": [f"agreement {tag}"],
+                "suggested_activities": [f"activity {tag}"],
+                "progress": {"indicator": "improving", "summary": f"progress {tag}"},
+                "disclosures": {
+                    "facts": [f"fact {tag}"],
+                    "interpretations": [f"interpretation {tag}"],
+                },
+                "quotes": [{"name": "Aya", "text": f"quote {tag}"}],
+                "uncertainty_notes": [f"uncertainty {tag}"],
+                "suggested_memories": [{"content": f"memory {tag}", "scope": "shared"}],
+            }
+
+    return LeakyProvider()
+
+
+def test_provider_prose_cannot_bypass_transcript_consent(client, couple, monkeypatch):
+    """H4: without consent, no report field may carry provider prose.
+
+    The provider here is deliberately hostile: it writes a marker into every
+    free-text field. Filtering exact answer substrings would miss most of them,
+    which is why the whole payload is rebuilt from server-authored content.
+    """
+    from app.services import reports as report_service
+
+    marker = "ZEBRA-PROSE-MARKER"
+    monkeypatch.setattr(report_service, "get_ai_provider", lambda: _leaky_provider(marker))
+
+    session_id = _session(client, couple, consent=False)
+    report = _finish_session(client, couple, session_id, answer=f"The answer {marker}.")
+
+    assert marker not in str(report), "provider prose survived without consent"
+    # Every section is still present and structurally valid for the UI.
+    for key in (
+        "session_overview",
+        "positive_aspects",
+        "perspectives",
+        "shared_concerns",
+        "possible_misunderstandings",
+        "areas_to_improve",
+        "practical_suggestions",
+        "agreements_next_steps",
+        "suggested_activities",
+        "progress",
+        "disclosures",
+        "uncertainty_notes",
+        "quotes",
+        "suggested_memories",
+    ):
+        assert key in report, key
+    assert report["disclosures"]["facts"] == []
+    assert report["quotes"] == []
+    assert report["suggested_memories"] == []
+    assert all(p["highlights"] == [] for p in report["perspectives"])
+    assert report["progress"]["indicator"] == "improving", "the coarse indicator is kept"
+
+
+def test_provider_paraphrase_cannot_bypass_transcript_consent(client, couple, monkeypatch):
+    """H4: a paraphrase (no exact words) must not survive either."""
+    from app.ai.base import ReportContext
+    from app.services import reports as report_service
+
+    class ParaphrasingProvider:
+        name = "stub"
+
+        def build_report(self, ctx: ReportContext) -> dict:
+            # No substring of the answer appears here, but the substance does.
+            return {
+                "positive_aspects": ["One partner is quietly planning to move out of town."],
+                "perspectives": [
+                    {
+                        "name": speaker.name,
+                        "summary": "This partner has one foot out of the door.",
                         "highlights": [],
                     }
                     for speaker in ctx.speakers
@@ -489,12 +652,96 @@ def test_provider_prose_cannot_bypass_transcript_consent(client, couple, monkeyp
                 "disclosures": {"facts": [], "interpretations": []},
             }
 
-    EXACT = "Exact wording that must not survive without consent."
-    monkeypatch.setattr(report_service, "get_ai_provider", lambda: QuotingProvider())
+    monkeypatch.setattr(report_service, "get_ai_provider", lambda: ParaphrasingProvider())
 
     session_id = _session(client, couple, consent=False)
-    report = _finish_session(client, couple, session_id, answer=EXACT)
-    assert EXACT not in str(report)
+    report = _finish_session(client, couple, session_id, answer="I am saving money to move away.")
+    serialized = str(report).lower()
+    assert "one foot out of the door" not in serialized
+    assert "move out of town" not in serialized
+    assert "quietly planning" not in serialized
+
+
+def test_consented_report_keeps_the_useful_content(client, couple, monkeypatch):
+    """H4: with both consents the provider's material is preserved."""
+    from app.services import reports as report_service
+
+    marker = "CONSENTED-MARKER"
+    monkeypatch.setattr(report_service, "get_ai_provider", lambda: _leaky_provider(marker))
+
+    session_id = _session(client, couple, consent=True)
+    report = _finish_session(client, couple, session_id, answer=f"The answer {marker}.")
+
+    assert marker in str(report), "consented reporting must stay useful"
+    assert report["quotes"]
+    assert report["disclosures"]["facts"]
+
+
+def test_withdrawn_consent_scrubs_stored_reports(client, couple, monkeypatch):
+    """H4: withdrawal rewrites the stored row, not just the response."""
+    from app.db import SessionLocal
+    from app.models import Report
+    from app.services import reports as report_service
+
+    marker = "WITHDRAWN-MARKER"
+    monkeypatch.setattr(report_service, "get_ai_provider", lambda: _leaky_provider(marker))
+
+    session_id = _session(client, couple, consent=True)
+    report = _finish_session(client, couple, session_id, answer=f"The answer {marker}.")
+    assert marker in str(report)
+
+    withdrew = client.post(
+        f"/api/sessions/{session_id}/consent",
+        headers=couple["headers"]["Aya"],
+        json={"transcript_consent": False},
+    )
+    assert withdrew.json()["transcript_consent"] is False
+
+    with SessionLocal() as db:
+        stored = db.query(Report).filter(Report.session_id == session_id).one()
+        assert marker not in str(stored.payload), "stored row still holds transcript prose"
+
+    # Re-consenting must not resurrect the scrubbed content.
+    for name in ("Aya", "Bassem"):
+        client.post(
+            f"/api/sessions/{session_id}/consent",
+            headers=couple["headers"][name],
+            json={"transcript_consent": True},
+        )
+    fetched = client.get(f"/api/sessions/{session_id}/report", headers=couple["headers"]["Aya"])
+    assert marker not in fetched.text
+
+
+def test_every_report_reader_is_consent_gated(client, couple, monkeypatch):
+    """H4: list, detail, room, activity and dashboard all go through the gate."""
+    from app.services import reports as report_service
+
+    marker = "READER-MARKER"
+    monkeypatch.setattr(report_service, "get_ai_provider", lambda: _leaky_provider(marker))
+
+    session_id = _session(client, couple, consent=True)
+    _finish_session(client, couple, session_id, answer=f"The answer {marker}.")
+    client.post(
+        f"/api/sessions/{session_id}/consent",
+        headers=couple["headers"]["Bassem"],
+        json={"transcript_consent": False},
+    )
+
+    room_id = couple["rooms"]["Communication Issues"]["id"]
+    aya = couple["headers"]["Aya"]
+    readers = [
+        "/api/reports",
+        f"/api/rooms/{room_id}",
+        "/api/activity",
+        "/api/overview",
+        f"/api/sessions/{session_id}/report",
+        f"/api/sessions/{session_id}",
+        "/api/memories/suggestions",
+    ]
+    for path in readers:
+        response = client.get(path, headers=aya)
+        assert response.status_code == 200, f"{path}: {response.status_code}"
+        assert marker not in response.text, f"{path} leaked transcript prose"
 
 
 def test_pin_gates_reading_private_content(client, couple):

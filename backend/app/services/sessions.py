@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session as DbSession
 from ..ai import QuestionContext, SpeakerContext, get_ai_provider
 from ..models import Profile, Question, SafetyCheck, Session, SessionEvent, utcnow
 from ..topics import topic_label
-from .privacy import partner_shared_topics, shared_answers, shared_topic_keys
+from .privacy import (
+    approved_shared_memories,
+    partner_shared_topics,
+    shared_answers,
+    shared_topic_keys,
+)
 
 MAX_QUESTIONS_PER_SPEAKER = 12
 MAX_FOLLOW_UPS = 4
@@ -51,18 +56,19 @@ def _speaker_context(db: DbSession, session: Session, speaker: Profile, listener
     )
 
 
-def _room_memories(db: DbSession, session: Session, viewer: Profile) -> list[str]:
-    from .privacy import visible_memories
-
+def _room_memories(db: DbSession, session: Session) -> list[str]:
+    """Memories both partners approved: questions are heard by both."""
     return [
         memory.content
-        for memory in visible_memories(db, viewer, room_id=session.room_id)
-        if memory.scope == "shared"
-    ][:8]
+        for memory in approved_shared_memories(
+            db, session.couple_id, room_id=session.room_id, limit=8
+        )
+    ]
 
 
 def _prior_summaries(db: DbSession, session: Session) -> list[str]:
     from ..models import Report
+    from .reports import progress_view
 
     reports = (
         db.query(Report)
@@ -71,11 +77,13 @@ def _prior_summaries(db: DbSession, session: Session) -> list[str]:
         .limit(3)
         .all()
     )
+    # Consent-checked: an earlier report must not feed answer-derived prose into
+    # a new session's questions when the transcript may no longer be quoted.
     summaries = []
     for report in reports:
-        progress = (report.payload or {}).get("progress", {})
-        if progress.get("summary"):
-            summaries.append(progress["summary"])
+        summary = progress_view(db, report)["summary"]
+        if summary:
+            summaries.append(summary)
     return summaries
 
 
@@ -95,7 +103,7 @@ def build_question_context(
         listener_name=listener.display_name,
         shared_topics=shared_topic_keys(db, speaker, listener),
         partner_shared_topics=partner_shared_topics(db, listener),
-        room_memories=_room_memories(db, session, speaker),
+        room_memories=_room_memories(db, session),
         prior_report_summaries=_prior_summaries(db, session),
         already_asked=[q.text for q in questions],
         answers=answered,

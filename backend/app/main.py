@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -24,8 +25,16 @@ logger = logging.getLogger("harmony")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
-    if settings.is_production and settings.secret_key.startswith("dev-only"):
-        raise RuntimeError("Set HARMONY_SECRET_KEY before running in production")
+    # Settings already refuse a placeholder key in production; this is a second
+    # gate in case a future code path builds Settings differently.
+    if settings.is_production and settings.uses_development_secret:
+        raise RuntimeError("Refusing to start: HARMONY_SECRET_KEY is a development value")
+    if settings.uses_development_secret:
+        logger.warning(
+            "Using the built-in development signing key (HARMONY_ENV=%s). "
+            "Never use it for a deployment.",
+            settings.env,
+        )
     init_db()
     logger.info("Harmony API ready (provider=%s, db=%s)", get_ai_provider().name, settings.database_url.split("@")[-1])
     yield
@@ -58,10 +67,25 @@ async def security_headers(request: Request, call_next):
 
 
 @app.exception_handler(Exception)
-async def unhandled_exception(_request: Request, exc: Exception):
-    logger.exception("Unhandled error", exc_info=exc)
-    detail = "Internal server error" if settings.is_production else f"{type(exc).__name__}: {exc}"
-    return JSONResponse(status_code=500, content={"detail": detail})
+async def unhandled_exception(request: Request, exc: Exception):
+    """Never return internals to a client in production (audit finding M2).
+
+    The log line carries a request id, the method and the path: enough to
+    correlate a support report, without recording request bodies that can hold
+    private relationship content.
+    """
+    request_id = uuid.uuid4().hex
+    logger.exception(
+        "Unhandled error request_id=%s method=%s path=%s",
+        request_id,
+        request.method,
+        request.url.path,
+    )
+    if get_settings().is_production:
+        body = {"detail": "Internal server error", "request_id": request_id}
+    else:
+        body = {"detail": f"{type(exc).__name__}: {exc}", "request_id": request_id}
+    return JSONResponse(status_code=500, content=body)
 
 
 @app.get("/api/health", tags=["system"])
