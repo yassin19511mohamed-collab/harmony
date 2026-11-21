@@ -1,0 +1,90 @@
+"""FastAPI application entry point."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from .ai import get_ai_provider
+from .config import get_settings
+from .db import SessionLocal, init_db
+from .routers import activity, memories, onboarding, profiles, reports, rooms, safety, sessions
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("harmony")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.is_production and settings.secret_key.startswith("dev-only"):
+        raise RuntimeError("Set HARMONY_SECRET_KEY before running in production")
+    init_db()
+    logger.info("Harmony API ready (provider=%s, db=%s)", get_ai_provider().name, settings.database_url.split("@")[-1])
+    yield
+
+
+app = FastAPI(
+    title="Harmony API",
+    version="0.1.0",
+    description="Relationship-support platform API. Not a medical device or therapy service.",
+    lifespan=lifespan,
+)
+
+settings = get_settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception(_request: Request, exc: Exception):
+    logger.exception("Unhandled error", exc_info=exc)
+    detail = "Internal server error" if settings.is_production else f"{type(exc).__name__}: {exc}"
+    return JSONResponse(status_code=500, content={"detail": detail})
+
+
+@app.get("/api/health", tags=["system"])
+def health():
+    db_ok = True
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+    except Exception:  # noqa: BLE001
+        db_ok = False
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "database": "ok" if db_ok else "unavailable",
+        "ai_provider": get_ai_provider().name,
+        "version": app.version,
+        "disclaimer": "Harmony is not a therapist and does not provide diagnosis or treatment.",
+    }
+
+
+for module in (profiles, rooms, onboarding, sessions, reports, memories, safety, activity):
+    app.include_router(module.router, prefix="/api")
+
+# Optional single-origin deployment: serve the built frontend if present.
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

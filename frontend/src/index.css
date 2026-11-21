@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-sand text-ink-900 font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight text-ink-900;
+  }
+  ::selection {
+    @apply bg-mint-200 text-ink-900;
+  }
+  *:focus-visible {
+    @apply outline-none ring-2 ring-mint-500 ring-offset-2 ring-offset-sand;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-3xl border border-mint-100 bg-white shadow-soft;
+  }
+  .card-mint {
+    @apply rounded-3xl border border-mint-200 bg-mint-50/70 shadow-soft;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-mint-600 text-white hover:bg-mint-700 active:bg-mint-800 shadow-soft;
+  }
+  .btn-secondary {
+    @apply btn border border-mint-200 bg-white text-ink-700 hover:border-mint-300 hover:bg-mint-50;
+  }
+  .btn-ghost {
+    @apply btn text-ink-500 hover:bg-mint-50 hover:text-ink-900;
+  }
+  .btn-danger {
+    @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50;
+  }
+  .field {
+    @apply w-full rounded-2xl border border-mint-200 bg-white px-4 py-3 text-sm text-ink-900
+      placeholder:text-ink-400 focus:border-mint-400 focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500;
+  }
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold;
+  }
+  .section-title {
+    @apply text-lg font-semibold text-ink-900;
+  }
+  .prose-calm p {
+    @apply text-sm leading-relaxed text-ink-700;
+  }
+}
+
+@layer utilities {
+  .fade-in {
+    animation: fadeIn 0.35s ease-out both;
+  }
+  .rise-in {
+    animation: riseIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
