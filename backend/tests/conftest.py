@@ -51,9 +51,22 @@ def couple(client):
         name: {"Authorization": f"Bearer {tokens[str(profile['id'])]}"}
         for name, profile in profiles.items()
     }
+    private_headers = {
+        name: {"Authorization": f"Bearer {unlock(client, profile['id'])['private_token']}"}
+        for name, profile in profiles.items()
+    }
     rooms = client.get("/api/rooms", headers=headers["Aya"]).json()["rooms"]
     return {
         "profiles": profiles,
         "headers": headers,
+        "private_headers": private_headers,
         "rooms": {room["title"]: room for room in rooms},
     }
+
+
+def unlock(client, profile_id: int, pin: str = "") -> dict:
+    """Exchange a PIN (or nothing, when no PIN is set) for both tokens."""
+    response = client.post(f"/api/profiles/{profile_id}/unlock", json={"pin": pin})
+    assert response.status_code == 200, response.text
+    return response.json()
+

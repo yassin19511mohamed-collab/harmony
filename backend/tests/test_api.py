@@ -103,7 +103,7 @@ def test_requires_authentication(client, couple):
 
 
 def test_private_onboarding_never_reaches_partner(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,
@@ -135,7 +135,7 @@ def test_private_onboarding_never_reaches_partner(client, couple):
 
 
 def test_shared_topic_requires_both_partners_to_share(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,
@@ -204,7 +204,7 @@ def test_high_risk_check_blocks_without_exposing_reason_to_partner(client, coupl
 
 
 def test_full_session_flow_produces_shared_report(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,
@@ -310,7 +310,7 @@ def test_questions_are_isolated_per_room_and_room_deletion_cascades(client, coup
 
 
 def test_shared_memory_needs_both_approvals(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     room = couple["rooms"]["General Relationship"]
     created = client.post(
         "/api/memories",
@@ -333,7 +333,7 @@ def test_shared_memory_needs_both_approvals(client, couple):
 
 
 def test_private_memory_is_never_visible_to_partner(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     created = client.post(
         "/api/memories",
         headers=aya,
@@ -348,19 +348,20 @@ def test_private_memory_is_never_visible_to_partner(client, couple):
 
 
 def test_pin_gates_private_content(client, couple):
-    aya = couple["headers"]["Aya"]
+    aya = couple["private_headers"]["Aya"]
     updated = client.patch("/api/profiles/1", headers=aya, json={"pin": "2468"})
     assert updated.status_code == 200
     assert updated.json()["profile"]["pin_enabled"] is True
 
-    # The old token was issued without PIN verification.
+    # Setting the PIN invalidates the private token that was used to set it.
     blocked = client.post("/api/memories", headers=aya, json={"content": "private note"})
     assert blocked.status_code == 403
+    assert client.get("/api/onboarding", headers=aya).status_code == 403
 
     assert client.post("/api/profiles/1/unlock", json={"pin": "0000"}).status_code == 403
     unlocked = client.post("/api/profiles/1/unlock", json={"pin": "2468"})
     assert unlocked.status_code == 200
-    fresh = {"Authorization": f"Bearer {unlocked.json()['token']}"}
+    fresh = {"Authorization": f"Bearer {unlocked.json()['private_token']}"}
     assert client.post("/api/memories", headers=fresh, json={"content": "private note"}).status_code == 201
 
 
@@ -388,7 +389,7 @@ def test_end_early_creates_partial_report_and_skip_is_allowed(client, couple):
 
 
 def test_language_preference_is_per_profile(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     client.patch("/api/profiles/1", headers=aya, json={"language": "ar-EG"})
     client.patch("/api/profiles/2", headers=bassem, json={"language": "ar-SA"})
     assert client.get("/api/me", headers=aya).json()["profile"]["language"] == "ar-EG"
@@ -420,7 +421,7 @@ def test_progress_timeline_lives_inside_the_room(client, couple):
 
 
 def test_report_keeps_no_verbatim_quotes_without_both_consents(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,

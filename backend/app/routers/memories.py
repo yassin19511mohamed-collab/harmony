@@ -31,7 +31,7 @@ def _get_owned(memory_id: int, profile: Profile, db: DbSession) -> Memory:
 def list_memories(
     room_id: int | None = None,
     scope: str | None = None,
-    profile: Profile = Depends(get_current_profile),
+    profile: Profile = Depends(require_private_access),
     db: DbSession = Depends(get_db),
 ):
     memories = visible_memories(db, profile, room_id=room_id)

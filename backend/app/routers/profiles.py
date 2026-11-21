@@ -8,7 +8,16 @@ from sqlalchemy.orm import Session as DbSession
 from ..config import get_settings
 from ..db import get_db
 from ..deps import get_couple, get_current_profile, get_partner, require_private_access
-from ..models import Couple, Memory, OnboardingAnswer, OnboardingState, Profile, Room, SafetyCheck
+from ..models import (
+    Couple,
+    Memory,
+    OnboardingAnswer,
+    OnboardingState,
+    Profile,
+    Room,
+    SafetyCheck,
+    utcnow,
+)
 from ..schemas import (
     BootstrapRequest,
     ProfileUpdate,
@@ -16,7 +25,14 @@ from ..schemas import (
     UnlockRequest,
     profile_out,
 )
-from ..security import create_token, hash_pin, verify_pin
+from ..security import (
+    PRIVATE_SCOPE,
+    PROFILE_SCOPE,
+    create_token,
+    hash_pin,
+    private_token_version,
+    verify_pin,
+)
 
 router = APIRouter(tags=["profiles"])
 
@@ -28,9 +44,19 @@ DEFAULT_ROOMS = [
 ]
 
 
-def _issue_token(profile: Profile, pin_verified: bool) -> str:
+def _issue_token(profile: Profile, scope: str) -> str:
     settings = get_settings()
-    return create_token(profile.id, settings.secret_key, settings.token_ttl_minutes, pin_verified)
+    if scope == PRIVATE_SCOPE:
+        return create_token(
+            profile.id,
+            settings.secret_key,
+            settings.private_token_ttl_minutes,
+            scope=PRIVATE_SCOPE,
+            private_version=private_token_version(profile.pin_hash, settings.secret_key),
+        )
+    return create_token(
+        profile.id, settings.secret_key, settings.token_ttl_minutes, scope=PROFILE_SCOPE
+    )
 
 
 @router.get("/bootstrap/status")
@@ -80,7 +106,7 @@ def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
     return {
         "couple": {"id": couple.id, "name": couple.name},
         "profiles": [profile_out(profile) for profile in profiles],
-        "tokens": {str(profile.id): _issue_token(profile, pin_verified=False) for profile in profiles},
+        "tokens": {str(profile.id): _issue_token(profile, PROFILE_SCOPE) for profile in profiles},
     }
 
 
@@ -117,12 +143,22 @@ def list_profiles(
 
 @router.post("/profiles/{profile_id}/unlock", response_model=TokenResponse)
 def unlock(profile_id: int, payload: UnlockRequest, db: DbSession = Depends(get_db)):
+    """Exchange a PIN for an ordinary token plus a short-lived private token.
+
+    The private token is the only way to read private notes or private memories.
+    """
     profile = db.get(Profile, profile_id)
     if profile is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
     if profile.pin_enabled and not verify_pin(payload.pin, profile.pin_hash):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Incorrect PIN")
-    return TokenResponse(token=_issue_token(profile, pin_verified=profile.pin_enabled), profile=profile_out(profile))
+    profile.last_active_at = utcnow()
+    db.commit()
+    return TokenResponse(
+        token=_issue_token(profile, PROFILE_SCOPE),
+        private_token=_issue_token(profile, PRIVATE_SCOPE),
+        profile=profile_out(profile),
+    )
 
 
 @router.patch("/profiles/{profile_id}")

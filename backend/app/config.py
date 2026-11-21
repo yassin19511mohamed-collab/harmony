@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{DEFAULT_SQLITE_PATH}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     token_ttl_minutes: int = 480
+    private_token_ttl_minutes: int = 20
 
     ai_provider: str = "heuristic"
     ai_base_url: str = "https://api.openai.com/v1"

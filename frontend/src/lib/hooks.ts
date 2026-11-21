@@ -3,11 +3,13 @@ import { api, errorMessage } from './api'
 import { useApp } from '../context/AppContext'
 
 export function useApi() {
-  const { token } = useApp()
+  // apiToken is the private-scope token when the profile is unlocked, otherwise
+  // the ordinary one. Private endpoints only accept the former.
+  const { apiToken } = useApp()
   return useCallback(
     <T,>(path: string, options: { method?: string; body?: unknown } = {}) =>
-      api<T>(path, { ...options, token }),
-    [token],
+      api<T>(path, { ...options, token: apiToken }),
+    [apiToken],
   )
 }
 

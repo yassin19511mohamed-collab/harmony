@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
-from ..deps import get_couple, get_current_profile, get_partner
+from ..deps import get_current_profile, get_partner, require_private_access
 from ..models import Couple, OnboardingAnswer, OnboardingState, Profile
 from ..schemas import OnboardingIn
 from ..services.privacy import own_answers, partner_shared_topics, shared_answers, shared_topic_keys
@@ -34,7 +34,7 @@ def topics():
 
 @router.get("")
 def get_onboarding(
-    profile: Profile = Depends(get_current_profile), db: DbSession = Depends(get_db)
+    profile: Profile = Depends(require_private_access), db: DbSession = Depends(get_db)
 ):
     partner = get_partner(profile, db)
     state = db.get(OnboardingState, profile.id)
@@ -51,7 +51,7 @@ def get_onboarding(
 @router.put("")
 def save_onboarding(
     payload: OnboardingIn,
-    profile: Profile = Depends(get_current_profile),
+    profile: Profile = Depends(require_private_access),
     db: DbSession = Depends(get_db),
 ):
     if not payload.answers and not payload.not_sure:

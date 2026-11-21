@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
-from ..deps import get_couple, get_current_profile
+from ..deps import get_couple, get_current_profile, has_private_access
 from ..models import Agreement, Couple, Profile, Report, Room, Session
 from ..schemas import (
     AgreementCreate,
@@ -115,7 +115,9 @@ def room_detail(
         .order_by(Agreement.id.desc())
         .all()
     )
-    memories = visible_memories(db, profile, room_id=room.id)
+    memories = visible_memories(
+        db, profile, room_id=room.id, include_private=has_private_access(profile)
+    )
     progress = [
         {
             "session_id": report.session_id,

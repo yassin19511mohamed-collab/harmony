@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { api, authStore } from '../lib/api'
+import { privateAuth } from '../lib/privateAuth'
 import type { Couple, Health, Language, Profile } from '../lib/types'
 
 interface BootstrapPayload {
@@ -26,6 +27,8 @@ interface AppValue {
   activeProfile: Profile | null
   partner: Profile | null
   token: string | null
+  privateToken: string | null
+  apiToken: string | null
   needsUnlock: boolean
   health: Health | null
   refreshStatus: () => Promise<void>
@@ -33,6 +36,7 @@ interface AppValue {
   bootstrap: (payload: BootstrapPayload) => Promise<void>
   switchProfile: (id: number) => void
   unlock: (id: number, pin: string) => Promise<void>
+  relock: () => void
   signOut: () => void
   applyProfileUpdate: (profile: Profile) => void
 }
@@ -52,6 +56,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [activeId, setActiveId] = useState<number | null>(() => authStore.activeId())
   const [tokenMap, setTokenMap] = useState(() => authStore.tokens())
+  // privateAuth is the source of truth; the revision only forces a re-render.
+  const [authRevision, setAuthRevision] = useState(0)
   const [health, setHealth] = useState<Health | null>(null)
 
   const refreshStatus = useCallback(async () => {
@@ -79,6 +85,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onUnauthorized = () => {
+      privateAuth.clearAll()
+      setAuthRevision((n) => n + 1)
       setActiveId((current) => {
         if (current !== null) {
           const tokens = authStore.tokens()
@@ -89,8 +97,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return current
       })
     }
+    // A stale or expired private token: drop it and send the user back to unlock.
+    const onPrivateRequired = () => {
+      privateAuth.clearAll()
+      setAuthRevision((n) => n + 1)
+    }
     window.addEventListener('harmony:unauthorized', onUnauthorized)
-    return () => window.removeEventListener('harmony:unauthorized', onUnauthorized)
+    window.addEventListener('harmony:private-required', onPrivateRequired)
+    return () => {
+      window.removeEventListener('harmony:unauthorized', onUnauthorized)
+      window.removeEventListener('harmony:private-required', onPrivateRequired)
+    }
   }, [])
 
   const activeProfile = useMemo(
@@ -103,9 +120,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
   const tokenEntry = activeId !== null ? tokenMap[String(activeId)] : undefined
   const token = tokenEntry?.token ?? null
-  const needsUnlock = Boolean(
-    activeProfile && (!tokenEntry || (activeProfile.pin_enabled && !tokenEntry.pinVerified)),
+  const privateToken = useMemo(
+    () => (activeId !== null ? privateAuth.get(activeId) : null),
+    [activeId, authRevision],
   )
+  // Private-scope tokens also satisfy ordinary endpoints, so prefer them.
+  const apiToken = privateToken ?? token
+  const needsUnlock = Boolean(activeProfile && (!tokenEntry || !privateToken))
 
   const refreshProfiles = useCallback(async () => {
     const status = await api<StatusResponse>('/bootstrap/status')
@@ -121,7 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tokens: Record<string, string>
     }>('/bootstrap', { method: 'POST', body: payload })
     Object.entries(response.tokens).forEach(([profileId, value]) => {
-      authStore.setToken(Number(profileId), { token: value, pinVerified: false })
+      authStore.setToken(Number(profileId), { token: value })
     })
     const firstProfile = response.profiles[0]
     if (firstProfile) {
@@ -135,24 +156,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const switchProfile = useCallback((id: number) => {
+    // Private authorization never follows a profile switch: the next profile
+    // must unlock (or continue) on its own.
+    privateAuth.clearAll()
+    setAuthRevision((n) => n + 1)
     authStore.setActive(id)
     setActiveId(id)
     setTokenMap(authStore.tokens())
   }, [])
 
   const unlock = useCallback(async (id: number, pin: string) => {
-    const response = await api<{ token: string; profile: Profile }>(`/profiles/${id}/unlock`, {
-      method: 'POST',
-      body: { pin },
-    })
-    authStore.setToken(id, { token: response.token, pinVerified: true })
+    const response = await api<{ token: string; private_token: string; profile: Profile }>(
+      `/profiles/${id}/unlock`,
+      { method: 'POST', body: { pin } },
+    )
+    authStore.setToken(id, { token: response.token })
+    privateAuth.clearAll()
+    privateAuth.set(id, response.private_token)
+    setAuthRevision((n) => n + 1)
     authStore.setActive(id)
     setTokenMap(authStore.tokens())
     setActiveId(id)
   }, [])
 
+  const relock = useCallback(() => {
+    privateAuth.clearAll()
+    setAuthRevision((n) => n + 1)
+  }, [])
+
   const signOut = useCallback(() => {
     authStore.clearAll()
+    privateAuth.clearAll()
+    setAuthRevision((n) => n + 1)
     setTokenMap({})
     setActiveId(null)
   }, [])
@@ -169,6 +204,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     activeProfile,
     partner,
     token,
+    privateToken,
+    apiToken,
     needsUnlock,
     health,
     refreshStatus,
@@ -176,6 +213,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     bootstrap,
     switchProfile,
     unlock,
+    relock,
     signOut,
     applyProfileUpdate,
   }

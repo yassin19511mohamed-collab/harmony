@@ -54,8 +54,13 @@ def visible_memories(
     *,
     room_id: int | None = None,
     include_archived: bool = False,
+    include_private: bool = True,
 ) -> list[Memory]:
-    """Private memories belong to their author; shared ones need both approvals."""
+    """Private memories belong to their author; shared ones need both approvals.
+
+    ``include_private=False`` is used by endpoints that also serve ordinary
+    (non-unlocked) requests, so those callers only ever see shared memories.
+    """
     query = db.query(Memory).filter(Memory.couple_id == viewer.couple_id)
     if room_id is not None:
         query = query.filter(Memory.room_id == room_id)
@@ -65,7 +70,7 @@ def visible_memories(
     visible: list[Memory] = []
     for memory in query.order_by(Memory.created_at.desc()).all():
         if memory.scope == "private":
-            if memory.owner_profile_id == viewer.id:
+            if include_private and memory.owner_profile_id == viewer.id:
                 visible.append(memory)
             continue
         if memory.owner_profile_id == viewer.id:

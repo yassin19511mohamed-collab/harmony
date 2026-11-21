@@ -5,7 +5,6 @@ const ACTIVE_KEY = 'harmony.active-profile.v1'
 
 export interface StoredToken {
   token: string
-  pinVerified: boolean
 }
 
 export type TokenMap = Record<string, StoredToken>
@@ -74,9 +73,21 @@ export async function api<T>(
   if (!response.ok) {
     const detail = data?.detail ?? data ?? response.statusText
     if (response.status === 401) window.dispatchEvent(new Event('harmony:unauthorized'))
+    if (response.status === 403 && isPrivateAccessRequired(detail)) {
+      window.dispatchEvent(new Event('harmony:private-required'))
+    }
     throw new ApiError(response.status, detail)
   }
   return data as T
+}
+
+export function isPrivateAccessRequired(detail: unknown): boolean {
+  return Boolean(
+    detail &&
+      typeof detail === 'object' &&
+      'code' in detail &&
+      (detail as { code: unknown }).code === 'private_access_required',
+  )
 }
 
 export function errorMessage(error: unknown): string {

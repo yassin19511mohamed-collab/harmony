@@ -97,7 +97,8 @@ def _finish_session(client, couple, session_id, answer="We talk past each other 
 
 # 1. Partner isolation: a private note must not surface through *any* endpoint.
 def test_private_note_never_surfaces_to_partner_anywhere(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya = couple["private_headers"]["Aya"]
+    bassem, bassem_private = couple["headers"]["Bassem"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,
@@ -105,17 +106,22 @@ def test_private_note_never_surfaces_to_partner_anywhere(client, couple):
             {"topic_key": "communication_difficulties", "note": PRIVATE_NOTE, "share_with_partner": False},
         ],
     )
-    _onboard(client, bassem, [{"topic_key": "trust_honesty", "note": "I feel shut out."}])
+    _onboard(client, bassem_private, [{"topic_key": "trust_honesty", "note": "I feel shut out."}])
     room_id = couple["rooms"]["General Relationship"]["id"]
 
+    # Private endpoints refuse an ordinary token outright.
+    assert client.get("/api/onboarding", headers=bassem).status_code == 403
+    assert client.get("/api/memories", headers=bassem).status_code == 403
+
+    # Unlocked, the partner sees only their own material.
     responses = [
-        client.get("/api/onboarding", headers=bassem),
-        client.get("/api/onboarding/partner", headers=bassem),
-        client.get("/api/overview", headers=bassem),
-        client.get("/api/activity", headers=bassem),
-        client.get("/api/memories", headers=bassem),
-        client.get(f"/api/rooms/{room_id}", headers=bassem),
-        client.get("/api/reports", headers=bassem),
+        client.get("/api/onboarding", headers=bassem_private),
+        client.get("/api/onboarding/partner", headers=bassem_private),
+        client.get("/api/overview", headers=bassem_private),
+        client.get("/api/activity", headers=bassem_private),
+        client.get("/api/memories", headers=bassem_private),
+        client.get(f"/api/rooms/{room_id}", headers=bassem_private),
+        client.get("/api/reports", headers=bassem_private),
     ]
     for response in responses:
         assert response.status_code == 200, response.text
@@ -124,7 +130,7 @@ def test_private_note_never_surfaces_to_partner_anywhere(client, couple):
 
 # 2. Impersonation: no request parameter may change whose data is returned.
 def test_request_parameters_cannot_impersonate_partner(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     aya_id = couple["profiles"]["Aya"]["id"]
     bassem_id = couple["profiles"]["Bassem"]["id"]
     _onboard(client, aya, [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}])
@@ -170,7 +176,7 @@ def test_request_parameters_cannot_impersonate_partner(client, couple):
 
 # 3. Unapproved shared memory stays invisible until both approve.
 def test_unapproved_shared_memory_is_invisible_to_partner(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     room_id = couple["rooms"]["General Relationship"]["id"]
     memory = client.post(
         "/api/memories",
@@ -196,7 +202,7 @@ def test_unapproved_shared_memory_is_invisible_to_partner(client, couple):
 
 # 4. Reports never contain private onboarding explanations.
 def test_report_never_contains_private_onboarding_note(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     _onboard(
         client,
         aya,
@@ -289,10 +295,10 @@ def test_unauthorized_and_forged_tokens_are_rejected(client, couple):
     tampered = f"{body}.{signature[:-2]}AA"
     assert client.get("/api/onboarding", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
 
-    forged = create_token(aya_id, "wrong-secret", 60, False)
+    forged = create_token(aya_id, "wrong-secret", 60, scope="profile")
     assert client.get("/api/onboarding", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
-    expired = create_token(aya_id, "test-secret-key-not-for-production", -1, False)
+    expired = create_token(aya_id, "test-secret-key-not-for-production", -1, scope="profile")
     assert client.get("/api/onboarding", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
 
     assert client.get(f"/api/sessions/{session_id}", headers={}).status_code == 401
@@ -321,7 +327,7 @@ def test_other_couples_data_is_not_reachable(client, couple):
 
 # 8. Deleted information is not reachable afterwards.
 def test_deleted_memory_is_gone(client, couple):
-    aya = couple["headers"]["Aya"]
+    aya = couple["private_headers"]["Aya"]
     memory = client.post(
         "/api/memories", headers=aya, json={"content": "Temporary private note.", "scope": "private"}
     ).json()["memory"]
@@ -349,7 +355,7 @@ def test_deleted_room_takes_its_reports_and_sessions(client, couple):
 
 
 def test_deleted_profile_token_stops_working(client, couple):
-    aya, bassem = couple["headers"]["Aya"], couple["headers"]["Bassem"]
+    aya, bassem = couple["private_headers"]["Aya"], couple["headers"]["Bassem"]
     _onboard(client, aya, [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}])
     assert client.delete("/api/me", headers=aya).status_code == 204
 
@@ -371,7 +377,7 @@ def test_pending_shared_memory_never_enters_report_context(client, couple):
     from app.models import Profile, Session
     from app.services.reports import build_report_context
 
-    aya = couple["headers"]["Aya"]
+    aya = couple["private_headers"]["Aya"]
     room_id = couple["rooms"]["Communication Issues"]["id"]
     client.post(
         "/api/memories",
@@ -433,10 +439,6 @@ def test_consent_rejects_non_boolean_payload(client, couple):
     assert response.status_code == 422
 
 
-@pytest.mark.xfail(
-    reason="Audit finding H3: malformed tokens raise inside the dependency and return 500 with internals",
-    strict=True,
-)
 def test_malformed_tokens_are_rejected_as_401(client, couple):
     from app.security import _b64encode
     import hashlib
@@ -496,18 +498,180 @@ def test_provider_prose_cannot_bypass_transcript_consent(client, couple, monkeyp
     assert EXACT not in str(report)
 
 
-@pytest.mark.xfail(
-    reason="Audit finding C1: a PIN does not gate reads of private notes or private memories",
-    strict=True,
-)
 def test_pin_gates_reading_private_content(client, couple):
-    aya = couple["headers"]["Aya"]
+    """C1 regression: a PIN now gates reads, not only writes."""
+    from conftest import unlock
+
+    aya = couple["private_headers"]["Aya"]
+    aya_id = couple["profiles"]["Aya"]["id"]
     _onboard(client, aya, [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}])
     client.post("/api/memories", headers=aya, json={"content": "private detail", "scope": "private"})
-    client.patch(
-        f"/api/profiles/{couple['profiles']['Aya']['id']}", headers=aya, json={"pin": "4821"}
+
+    assert client.patch(f"/api/profiles/{aya_id}", headers=aya, json={"pin": "4821"}).status_code == 200
+
+    # Setting the PIN invalidated the private token that was used to set it.
+    assert client.get("/api/onboarding", headers=aya).status_code == 403
+    assert client.get("/api/memories", headers=aya).status_code == 403
+
+    assert client.post(f"/api/profiles/{aya_id}/unlock", json={"pin": "0000"}).status_code == 403
+
+    fresh = {"Authorization": f"Bearer {unlock(client, aya_id, '4821')['private_token']}"}
+    assert PRIVATE_NOTE in client.get("/api/onboarding", headers=fresh).text
+    assert client.get("/api/memories", headers=fresh).status_code == 200
+
+
+# --- Scoped private tokens (C1/C2) -----------------------------------------
+
+
+def _private(profile_id: int, ttl_minutes: int = 20, scope: str = "private") -> str:
+    from app.security import create_token, private_token_version
+
+    secret = "test-secret-key-not-for-production"
+    return create_token(
+        profile_id,
+        secret,
+        ttl_minutes,
+        scope=scope,
+        private_version=private_token_version(None, secret),
     )
 
-    # The token minted before the PIN existed carries pin=False and is still accepted.
-    assert PRIVATE_NOTE not in client.get("/api/onboarding", headers=aya).text
-    assert client.get("/api/memories", headers=aya).status_code == 403
+
+def test_ordinary_token_cannot_read_private_onboarding(client, couple):
+    _onboard(
+        client,
+        couple["private_headers"]["Aya"],
+        [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}],
+    )
+    response = client.get("/api/onboarding", headers=couple["headers"]["Aya"])
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "private_access_required"
+    assert PRIVATE_NOTE not in response.text
+
+
+def test_ordinary_token_cannot_read_private_memories(client, couple):
+    client.post(
+        "/api/memories",
+        headers=couple["private_headers"]["Aya"],
+        json={"content": "private detail", "scope": "private"},
+    )
+    response = client.get("/api/memories", headers=couple["headers"]["Aya"])
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "private_access_required"
+    assert "private detail" not in response.text
+
+
+def test_private_token_is_scoped_to_its_own_profile(client, couple):
+    aya_private = couple["private_headers"]["Aya"]
+    bassem_private = couple["private_headers"]["Bassem"]
+    aya_id = couple["profiles"]["Aya"]["id"]
+
+    _onboard(client, aya_private, [{"topic_key": "communication_difficulties", "note": "AYA-PRIVATE"}])
+    _onboard(client, bassem_private, [{"topic_key": "trust_honesty", "note": "BASSEM-PRIVATE"}])
+    bassem_memory = client.post(
+        "/api/memories", headers=bassem_private, json={"content": "BASSEM-MEMORY", "scope": "private"}
+    ).json()["memory"]
+
+    # Aya's private token only ever resolves to Aya.
+    aya_view = client.get("/api/onboarding", headers=aya_private).text
+    assert "AYA-PRIVATE" in aya_view
+    assert "BASSEM-PRIVATE" not in aya_view
+
+    memories = client.get("/api/memories", headers=aya_private).text
+    assert "BASSEM-MEMORY" not in memories
+
+    # Aya cannot edit Bassem's private memory with her own private token.
+    assert (
+        client.patch(
+            f"/api/memories/{bassem_memory['id']}", headers=aya_private, json={"content": "hijacked"}
+        ).status_code
+        in {403, 404}
+    )
+    # The private token still belongs to Aya's profile only.
+    assert client.get("/api/me", headers=aya_private).json()["profile"]["id"] == aya_id
+
+
+def test_expired_private_token_is_rejected(client, couple):
+    _onboard(
+        client,
+        couple["private_headers"]["Aya"],
+        [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}],
+    )
+    expired = {"Authorization": f"Bearer {_private(couple['profiles']['Aya']['id'], ttl_minutes=-1)}"}
+    response = client.get("/api/onboarding", headers=expired)
+    assert response.status_code == 401
+    assert "expired" in response.text
+
+
+def test_token_without_private_scope_is_rejected(client, couple):
+    aya_id = couple["profiles"]["Aya"]["id"]
+    _onboard(
+        client,
+        couple["private_headers"]["Aya"],
+        [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}],
+    )
+
+    ordinary = {"Authorization": f"Bearer {_private(aya_id, scope='profile')}"}
+    assert client.get("/api/onboarding", headers=ordinary).status_code == 403
+
+    # A correctly signed token with a scope the server does not know.
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    from app.security import _b64encode
+
+    secret = "test-secret-key-not-for-production"
+    body = _b64encode(
+        json.dumps({"sub": aya_id, "exp": int(time.time()) + 60, "scope": "admin"}).encode()
+    )
+    signature = hmac.new(secret.encode(), body.encode(), hashlib.sha256).digest()
+    unknown = {"Authorization": f"Bearer {body}.{_b64encode(signature)}"}
+    assert client.get("/api/onboarding", headers=unknown).status_code == 401
+
+    forged_scope = {"Authorization": f"Bearer {_private(aya_id, scope='private')}"}
+    assert client.get("/api/onboarding", headers=forged_scope).status_code == 200
+
+
+def test_pin_change_invalidates_existing_private_token(client, couple):
+    from conftest import unlock
+
+    aya = couple["private_headers"]["Aya"]
+    aya_id = couple["profiles"]["Aya"]["id"]
+    _onboard(client, aya, [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE}])
+    assert client.get("/api/onboarding", headers=aya).status_code == 200
+
+    client.patch(f"/api/profiles/{aya_id}", headers=aya, json={"pin": "4821"})
+    assert client.get("/api/onboarding", headers=aya).status_code == 403
+
+    renewed = {"Authorization": f"Bearer {unlock(client, aya_id, '4821')['private_token']}"}
+    assert client.get("/api/onboarding", headers=renewed).status_code == 200
+
+    # Changing the PIN again invalidates the token issued for the previous PIN.
+    client.patch(f"/api/profiles/{aya_id}", headers=renewed, json={"pin": "1357"})
+    assert client.get("/api/onboarding", headers=renewed).status_code == 403
+
+
+def test_private_access_works_after_valid_unlock(client, couple):
+    from conftest import unlock
+
+    aya_id = couple["profiles"]["Aya"]["id"]
+    _onboard(
+        client,
+        couple["private_headers"]["Aya"],
+        [{"topic_key": "communication_difficulties", "note": PRIVATE_NOTE, "share_with_partner": True}],
+    )
+    client.post(
+        "/api/memories",
+        headers=couple["private_headers"]["Aya"],
+        json={"content": "private detail", "scope": "private"},
+    )
+
+    unlocked = unlock(client, aya_id)
+    assert unlocked["token"] != unlocked["private_token"]
+    headers = {"Authorization": f"Bearer {unlocked['private_token']}"}
+
+    assert PRIVATE_NOTE in client.get("/api/onboarding", headers=headers).text
+    assert "private detail" in client.get("/api/memories", headers=headers).text
+    # The private token also works on ordinary endpoints.
+    assert client.get("/api/me", headers=headers).status_code == 200

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
-from ..deps import get_couple, get_current_profile
+from ..deps import get_couple, get_current_profile, has_private_access
 from ..models import Agreement, Couple, Memory, Profile, Report, Room, Session
 from ..schemas import agreement_out, memory_out, report_out, room_out
 from ..services.privacy import visible_memories
@@ -65,7 +65,7 @@ def activity(
             }
         )
 
-    memories = visible_memories(db, profile)
+    memories = visible_memories(db, profile, include_private=has_private_access(profile))
     for memory in memories[:limit]:
         room = db.get(Room, memory.room_id) if memory.room_id else None
         items.append(
@@ -141,7 +141,7 @@ def overview(
         .limit(3)
         .all()
     )
-    memories = visible_memories(db, profile)[:5]
+    memories = visible_memories(db, profile, include_private=has_private_access(profile))[:5]
     agreements = (
         db.query(Agreement)
         .filter(Agreement.couple_id == couple.id, Agreement.status == "active")

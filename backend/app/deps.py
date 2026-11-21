@@ -8,25 +8,52 @@ from sqlalchemy.orm import Session as DbSession
 from .config import get_settings
 from .db import get_db
 from .models import Couple, Profile
-from .security import TokenError, decode_token
+from .security import (
+    PRIVATE_SCOPE,
+    TokenError,
+    decode_token,
+    private_token_version,
+)
+
+PRIVATE_ACCESS_DETAIL = {
+    "code": "private_access_required",
+    "message": "Unlock this profile to open private content",
+}
+
+
+def _profile_from_token(
+    authorization: str | None, db: DbSession, *, required_scope: str | None
+) -> tuple[Profile, dict]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing profile token")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = decode_token(token, get_settings().secret_key, required_scope=required_scope)
+    except TokenError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+    profile = db.get(Profile, payload["sub"])
+    if profile is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown profile")
+    return profile, payload
 
 
 def get_current_profile(
     authorization: str | None = Header(default=None),
     db: DbSession = Depends(get_db),
 ) -> Profile:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing profile token")
-    token = authorization.split(" ", 1)[1].strip()
-    try:
-        payload = decode_token(token, get_settings().secret_key)
-    except TokenError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    """Ordinary profile access.
 
-    profile = db.get(Profile, int(payload.get("sub", 0)))
-    if profile is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown profile")
-    profile._token_pin_verified = bool(payload.get("pin"))  # type: ignore[attr-defined]
+    A private-scope token also satisfies this, because it is strictly stronger
+    and belongs to the same profile. A private token is only honoured while the
+    profile's PIN state still matches the ``pv`` claim.
+    """
+    profile, payload = _profile_from_token(authorization, db, required_scope=None)
+    private_ok = False
+    if payload.get("scope") == PRIVATE_SCOPE:
+        expected = private_token_version(profile.pin_hash, get_settings().secret_key)
+        private_ok = payload.get("pv") == expected
+    profile._has_private_scope = private_ok  # type: ignore[attr-defined]
     return profile
 
 
@@ -40,17 +67,18 @@ def get_couple(
     return couple
 
 
-def require_private_access(profile: Profile = Depends(get_current_profile)) -> Profile:
-    """Gate for private notes when a PIN is configured.
+def has_private_access(profile: Profile) -> bool:
+    return bool(getattr(profile, "_has_private_scope", False))
 
-    If the profile has a PIN, the token must have been issued by an unlock that
-    verified it. Without a PIN we cannot honestly pretend to verify identity.
+
+def require_private_access(profile: Profile = Depends(get_current_profile)) -> Profile:
+    """Gate for private onboarding notes and private memories.
+
+    Only a private-scope token whose ``pv`` claim still matches the profile's
+    PIN state passes, so ordinary access never implies private access.
     """
-    if profile.pin_enabled and not getattr(profile, "_token_pin_verified", False):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "Unlock this profile with its PIN to open private content",
-        )
+    if not has_private_access(profile):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_ACCESS_DETAIL)
     return profile
 
 
@@ -64,3 +92,4 @@ def get_partner(profile: Profile, db: DbSession) -> Profile:
     if partner is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This couple has only one profile")
     return partner
+

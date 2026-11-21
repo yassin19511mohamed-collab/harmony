@@ -37,6 +37,7 @@ class UnlockRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     token: str
+    private_token: str
     profile: dict
 
 

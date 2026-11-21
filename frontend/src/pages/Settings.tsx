@@ -19,6 +19,7 @@ export function Settings() {
     applyProfileUpdate,
     refreshProfiles,
     signOut,
+    relock,
   } = useApp()
 
   const [displayName, setDisplayName] = useState(activeProfile?.display_name ?? '')
@@ -66,7 +67,14 @@ export function Settings() {
       })
       applyProfileUpdate(response.profile)
       setPin('')
-      setMessage(clear ? 'PIN removed.' : 'PIN set. You will need it next time you open this profile.')
+      // Changing or removing the PIN invalidates the current private token, so
+      // ask for the new PIN (or Continue) before private screens reopen.
+      relock()
+      setMessage(
+        clear
+          ? 'PIN removed. Continue to reopen this profile.'
+          : 'PIN set. Unlock with your new PIN to continue.',
+      )
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -187,7 +195,8 @@ export function Settings() {
             <ul className="mt-4 space-y-3 text-sm text-ink-600">
               <li className="flex gap-2.5">
                 <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0 text-mint-600" />
-                Private topics and notes are only returned to your own profile token.
+                Private topics and notes are only returned after you unlock this profile
+                (with your PIN when one is set).
               </li>
               <li className="flex gap-2.5">
                 <Icon name="users" className="mt-0.5 h-4 w-4 shrink-0 text-mint-600" />
