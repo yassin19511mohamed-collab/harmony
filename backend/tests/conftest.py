@@ -19,14 +19,19 @@ os.environ["HARMONY_ENV"] = "test"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.config import get_settings  # noqa: E402
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.rate_limit import unlock_limiter  # noqa: E402
 
 
 @pytest.fixture()
 def client():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    # Rate-limit state is process-local, so it must not leak between tests.
+    unlock_limiter.reset()
+    get_settings.cache_clear()
     with TestClient(app) as test_client:
         yield test_client
 

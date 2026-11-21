@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session as DbSession
 
 from ..config import get_settings
@@ -18,6 +18,7 @@ from ..models import (
     SafetyCheck,
     utcnow,
 )
+from ..rate_limit import UNLOCK_FAILED, too_many_attempts, unlock_guards, unlock_limiter
 from ..schemas import (
     BootstrapRequest,
     ProfileUpdate,
@@ -31,6 +32,7 @@ from ..security import (
     create_token,
     hash_pin,
     private_token_version,
+    spend_pin_verification,
     verify_pin,
 )
 
@@ -142,16 +144,47 @@ def list_profiles(
 
 
 @router.post("/profiles/{profile_id}/unlock", response_model=TokenResponse)
-def unlock(profile_id: int, payload: UnlockRequest, db: DbSession = Depends(get_db)):
+def unlock(
+    profile_id: int,
+    payload: UnlockRequest,
+    request: Request,
+    db: DbSession = Depends(get_db),
+):
     """Exchange a PIN for an ordinary token plus a short-lived private token.
 
     The private token is the only way to read private notes or private memories.
+    Repeated failures lock the profile and the caller's address out, and the
+    check runs *before* the PIN is verified, so a correct PIN does not bypass an
+    active lockout.
     """
-    profile = db.get(Profile, profile_id)
-    if profile is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
-    if profile.pin_enabled and not verify_pin(payload.pin, profile.pin_hash):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Incorrect PIN")
+    settings = get_settings()
+    guards = unlock_guards(
+        profile_id,
+        request.client.host if request.client else None,
+        settings.secret_key,
+        settings.unlock_profile_policy,
+        settings.unlock_ip_policy,
+    )
+    retry_after = unlock_limiter.begin(guards)
+    if retry_after:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            too_many_attempts(retry_after),
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        profile = db.get(Profile, profile_id)
+        if profile is None:
+            # Same work and same answer as a wrong PIN: existence must not leak.
+            spend_pin_verification(payload.pin)
+            raise HTTPException(status.HTTP_403_FORBIDDEN, UNLOCK_FAILED)
+        if not verify_pin(payload.pin, profile.pin_hash):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, UNLOCK_FAILED)
+    except Exception:
+        unlock_limiter.failed(guards)
+        raise
+    unlock_limiter.succeeded(guards)
     profile.last_active_at = utcnow()
     db.commit()
     return TokenResponse(
@@ -178,6 +211,10 @@ def update_profile(
         profile.pin_hash = None
     elif payload.pin:
         profile.pin_hash = hash_pin(payload.pin)
+    if payload.clear_pin or payload.pin:
+        # Reaching this point already required private access, so a PIN change
+        # legitimately clears the failures earned against the old PIN.
+        unlock_limiter.forget_profile(profile.id)
     db.commit()
     db.refresh(profile)
     return {"profile": profile_out(profile)}

@@ -66,6 +66,21 @@ def verify_pin(pin: str, stored: str | None) -> bool:
         return False
 
 
+_DUMMY_PIN_HASH: str | None = None
+
+
+def spend_pin_verification(pin: str) -> None:
+    """Burn one PBKDF2 verification for a profile that does not exist.
+
+    Without it a request for an unknown profile returns much faster than a
+    wrong PIN, which leaks whether the profile exists.
+    """
+    global _DUMMY_PIN_HASH
+    if _DUMMY_PIN_HASH is None:
+        _DUMMY_PIN_HASH = hash_pin(secrets.token_hex(16))
+    verify_pin(pin, _DUMMY_PIN_HASH)
+
+
 class TokenError(Exception):
     pass
 

@@ -394,13 +394,12 @@ def test_pending_shared_memory_never_enters_report_context(client, couple):
         assert not any("Alexandria" in memory for memory in ctx.room_memories)
 
 
-@pytest.mark.xfail(
-    reason="Audit finding H1: PIN unlock has no attempt limit or lockout",
-    strict=True,
-)
 def test_pin_unlock_is_rate_limited(client, couple):
     aya_id = couple["profiles"]["Aya"]["id"]
-    client.patch(f"/api/profiles/{aya_id}", headers=couple["headers"]["Aya"], json={"pin": "4821"})
+    set_pin = client.patch(
+        f"/api/profiles/{aya_id}", headers=couple["private_headers"]["Aya"], json={"pin": "4821"}
+    )
+    assert set_pin.status_code == 200, set_pin.text
     statuses = [
         client.post(f"/api/profiles/{aya_id}/unlock", json={"pin": f"{attempt:04d}"}).status_code
         for attempt in range(30)
