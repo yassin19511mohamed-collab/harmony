@@ -10,12 +10,12 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from .ai import get_ai_provider
 from .config import get_settings
 from .db import SessionLocal, init_db
+from .frontend import mount_frontend
 from .routers import activity, memories, onboarding, profiles, reports, rooms, safety, sessions
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -108,7 +108,10 @@ def health():
 for module in (profiles, rooms, onboarding, sessions, reports, memories, safety, activity):
     app.include_router(module.router, prefix="/api")
 
-# Optional single-origin deployment: serve the built frontend if present.
+# Optional single-origin local run: serve the built frontend if present. The
+# mount keeps API routes first and falls back to index.html for client routes.
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
-if FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+if (FRONTEND_DIST / "index.html").is_file():
+    mount_frontend(app, FRONTEND_DIST)
+else:
+    logger.info("No built frontend at %s; serving the API only", FRONTEND_DIST)

@@ -3,9 +3,15 @@
 ## Run and verify
 
 - Backend: `cd backend && HARMONY_SECRET_KEY=dev .venv/bin/uvicorn app.main:app --port 8000`
-- Frontend: `cd frontend && npm run dev` (expects `VITE_API_BASE_URL`, default `http://localhost:8000`)
+- Frontend: `cd frontend && npm run dev`, then open http://localhost:5173. Vite proxies
+  `/api` to `http://localhost:8000` (`HARMONY_API_PROXY` overrides), so dev needs no CORS
+  or `VITE_API_BASE_URL`. The dev server accepts proxied hostnames (dev containers,
+  tunnels) by default; set `HARMONY_ALLOWED_HOSTS=a.example.dev,localhost` to restrict it.
+- Single-origin mode: `npm run build` once, then start the backend and open
+  http://localhost:8000. `app/frontend.py::mount_frontend` serves `frontend/dist` with a
+  history fallback; it is attached only when `frontend/dist/index.html` exists at startup.
 - Tests: `cd backend && .venv/bin/python -m pytest`
-- Frontend checks: `cd frontend && npm run typecheck && npm run build`
+- Frontend checks: `cd frontend && npm run typecheck && npm run build && npm run test:auth`
 
 ## Architecture rules
 
