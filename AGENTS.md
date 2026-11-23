@@ -31,6 +31,12 @@
   `services/privacy.py::approved_shared_memories`, never `visible_memories`. The latter is
   viewer-relative on purpose (authors see their own pending memories) and must never feed
   anything both partners can read.
+- A shared memory awaiting approval is an offer, not shared data (second review, H-2). The
+  memory screen has to show it or the partner can never approve and nothing ever becomes
+  shared, so `GET /memories` passes `include_pending_offers=True` to `visible_memories` and
+  `memory_out()` marks the row with `awaiting_my_approval`. Every summary surface keeps the
+  default, and joint output still reads `approved_shared_memories`, so the offer stays out
+  of rooms, activity, reports and questions until both approve.
 - Deleting a profile withdraws that partner's transcript consent everywhere and rewrites
   the stored reports (fixed finding M-1): consent cannot outlive the person who gave it.
   Use `services/reports.py::withdraw_consent` rather than clearing the flags by hand.
