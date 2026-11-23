@@ -20,12 +20,20 @@
   `403 private_access_required`. Changing or clearing the PIN rotates `pv`, so older
   private tokens die. The frontend keeps private tokens in memory only
   (`src/lib/privateAuth.ts`) and re-locks on reload or profile switch.
+- Private access fails closed: a profile with no PIN never gets a private token, and
+  `verify_pin` rejects a missing hash (fixed finding H-1). Owners of older PIN-less
+  profiles claim one through `POST /profiles/{id}/pin`; it is the only PIN write that
+  accepts an ordinary token, it cannot touch another profile or an existing PIN, and it
+  shares H1's throttle. Do not restore a "no PIN, so open" path.
 - Reports are assembled from `ReportContext` allow-listed fields. Private onboarding notes
   and memories must never be added to that context.
 - Joint AI output (reports, question generation, report readers) must read memories through
   `services/privacy.py::approved_shared_memories`, never `visible_memories`. The latter is
   viewer-relative on purpose (authors see their own pending memories) and must never feed
   anything both partners can read.
+- Deleting a profile withdraws that partner's transcript consent everywhere and rewrites
+  the stored reports (fixed finding M-1): consent cannot outlive the person who gave it.
+  Use `services/reports.py::withdraw_consent` rather than clearing the flags by hand.
 - Every report payload leaves through `services/reports.py::report_view` /
   `progress_view`, which re-check `Session.transcript_consent` in the database. Do not read
   `report.payload` directly in a router: that bypasses the consent gate.
