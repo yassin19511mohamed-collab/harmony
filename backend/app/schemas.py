@@ -213,6 +213,7 @@ def report_out(report, payload: dict | None = None) -> dict:
 
 
 def memory_out(memory, viewer_id: int) -> dict:
+    approvals = memory.approvals or []
     return {
         "id": memory.id,
         "room_id": memory.room_id,
@@ -224,7 +225,9 @@ def memory_out(memory, viewer_id: int) -> dict:
         "created_at": iso(memory.created_at),
         "updated_at": iso(memory.updated_at),
         "is_mine": memory.owner_profile_id == viewer_id,
-        "approvals": memory.approvals or [],
+        "approvals": approvals,
+        # Viewer-relative: this is the memory the viewer still has to decide on.
+        "awaiting_my_approval": memory.scope == "shared" and viewer_id not in approvals,
     }
 
 

@@ -174,6 +174,7 @@ export interface Memory {
   updated_at: string
   is_mine: boolean
   approvals: number[]
+  awaiting_my_approval: boolean
 }
 
 export interface Agreement {

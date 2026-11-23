@@ -321,8 +321,12 @@ def test_shared_memory_needs_both_approvals(client, couple):
     memory = created.json()["memory"]
     assert memory["status"] == "suggested"
 
-    # Partner cannot see it before approving.
-    assert client.get("/api/memories", headers=bassem).json()["memories"] == []
+    # The partner sees the offer and is asked to decide (finding H-2), but it is
+    # not shared yet: it still needs their approval.
+    offer = client.get("/api/memories", headers=bassem).json()["memories"]
+    assert [item["content"] for item in offer] == ["We agreed to a phone-free dinner."]
+    assert offer[0]["awaiting_my_approval"] is True
+    assert offer[0]["status"] == "suggested"
 
     approved = client.post(f"/api/memories/{memory['id']}/approve", headers=bassem)
     assert approved.status_code == 200
@@ -330,6 +334,8 @@ def test_shared_memory_needs_both_approvals(client, couple):
 
     visible = client.get("/api/memories", headers=bassem).json()["memories"]
     assert visible[0]["content"] == "We agreed to a phone-free dinner."
+    assert visible[0]["awaiting_my_approval"] is False
+    assert visible[0]["status"] == "saved"
 
 
 def test_private_memory_is_never_visible_to_partner(client, couple):

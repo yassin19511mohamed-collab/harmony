@@ -16,7 +16,7 @@ interface Suggestion {
 export function Memories() {
   useDocumentTitle('Memories')
   const api = useApi()
-  const { activeProfile } = useApp()
+  const { partner } = useApp()
   const memories = useLoader(() => api<{ memories: Memory[] }>('/memories'), [api])
   const suggestions = useLoader(
     () => api<{ suggestions: Suggestion[] }>('/memories/suggestions'),
@@ -125,18 +125,14 @@ export function Memories() {
   const visible = (memories.data?.memories ?? []).filter((memory) =>
     filter === 'all' ? true : memory.scope === filter,
   )
-  const pendingForMe = (memory: Memory) =>
-    memory.scope === 'shared' &&
-    !memory.is_mine &&
-    activeProfile !== null &&
-    !memory.approvals.includes(activeProfile.id)
+  const partnerName = partner?.display_name ?? 'your partner'
 
   return (
     <div className="fade-in">
       <PageHeader
         eyebrow="Continuity"
         title="Memories"
-        description="Private notes are yours alone. Shared memories become visible only after both partners approve them."
+        description="Private notes are yours alone. A shared memory is visible to both of you, but it only reaches your reports and sessions once you both approve it."
       />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
@@ -249,7 +245,14 @@ export function Memories() {
                     <Badge tone={memory.scope === 'shared' ? 'mint' : 'neutral'}>
                       {memory.scope === 'shared' ? 'Shared' : 'Private'}
                     </Badge>
-                    {memory.status === 'suggested' && <Badge tone="amber">Awaiting both approvals</Badge>}
+                    {memory.awaiting_my_approval && (
+                      <Badge tone="amber">Awaiting your approval</Badge>
+                    )}
+                    {memory.scope === 'shared' &&
+                      memory.status === 'suggested' &&
+                      !memory.awaiting_my_approval && (
+                        <Badge tone="amber">Waiting for {partnerName}</Badge>
+                      )}
                     <span className="text-xs text-ink-400">{roomName(memory.room_id)}</span>
                     <span className="ml-auto text-[11px] text-ink-300">
                       {new Date(memory.created_at).toLocaleDateString()}
@@ -282,7 +285,7 @@ export function Memories() {
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-mint-50 pt-3">
-                    {pendingForMe(memory) && (
+                    {memory.awaiting_my_approval && (
                       <button
                         type="button"
                         className="btn-primary text-xs"
@@ -316,7 +319,7 @@ export function Memories() {
                     )}
                     {memory.scope === 'shared' && (
                       <span className="ml-auto text-[11px] text-ink-400">
-                        {memory.approvals.length} approval{memory.approvals.length === 1 ? '' : 's'}
+                        {memory.approvals.length} of 2 approvals
                       </span>
                     )}
                   </div>

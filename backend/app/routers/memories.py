@@ -44,7 +44,10 @@ def list_memories(
     profile: Profile = Depends(require_private_access),
     db: DbSession = Depends(get_db),
 ):
-    memories = visible_memories(db, profile, room_id=room_id)
+    # The memory screen is where a partner decides on an offer, so it is the one
+    # place pending shared memories appear (audit finding H-2). Summary surfaces
+    # keep using the default, which only shows memories that already count.
+    memories = visible_memories(db, profile, room_id=room_id, include_pending_offers=True)
     if scope in {"private", "shared"}:
         memories = [memory for memory in memories if memory.scope == scope]
     return {"memories": [memory_out(memory, profile.id) for memory in memories]}

@@ -172,8 +172,8 @@ def test_request_parameters_cannot_impersonate_partner(client, couple):
     )
 
 
-# 3. Unapproved shared memory stays invisible until both approve.
-def test_unapproved_shared_memory_is_invisible_to_partner(client, couple):
+# 3. An unapproved shared memory is only an offer: it never reaches joint use.
+def test_unapproved_shared_memory_is_only_an_offer_to_the_partner(client, couple):
     aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
     room_id = couple["rooms"]["General Relationship"]["id"]
     memory = client.post(
@@ -182,8 +182,14 @@ def test_unapproved_shared_memory_is_invisible_to_partner(client, couple):
         json={"content": "We agreed to no phones at dinner.", "room_id": room_id, "scope": "shared"},
     ).json()["memory"]
 
+    # The partner sees it on the memory screen, marked as their decision to make
+    # (finding H-2 fixed the discoverability of that approval). Summary surfaces
+    # still only show memories that already count as shared.
+    offer = client.get("/api/memories", headers=bassem).json()["memories"]
+    assert [(item["content"], item["awaiting_my_approval"]) for item in offer] == [
+        ("We agreed to no phones at dinner.", True)
+    ]
     for response in (
-        client.get("/api/memories", headers=bassem),
         client.get(f"/api/rooms/{room_id}", headers=bassem),
         client.get("/api/overview", headers=bassem),
         client.get("/api/activity", headers=bassem),
@@ -191,7 +197,7 @@ def test_unapproved_shared_memory_is_invisible_to_partner(client, couple):
         assert response.status_code == 200
         assert "no phones at dinner" not in response.text, f"leaked via {response.request.url}"
 
-    # The author still sees it, and can approve on their own behalf only.
+    # The author still sees it, and both parties see the same single offer.
     assert "no phones at dinner" in client.get("/api/memories", headers=aya).text
     client.post(f"/api/memories/{memory['id']}/approve", headers=bassem)
     assert "no phones at dinner" in client.get("/api/memories", headers=aya).text
@@ -390,9 +396,13 @@ def test_pending_shared_memory_never_enters_report_context(client, couple):
     # The author still sees their own pending memory in their private interface.
     mine = client.get("/api/memories", headers=aya).json()["memories"]
     assert any(memory["id"] == pending["id"] for memory in mine)
-    # The partner does not see it until they approve.
+    # The partner sees it only as an offer awaiting their decision (finding H-2),
+    # which is what makes the approval reachable at all.
     theirs = client.get("/api/memories", headers=bassem).json()["memories"]
-    assert not any(memory["id"] == pending["id"] for memory in theirs)
+    offered = [memory for memory in theirs if memory["id"] == pending["id"]]
+    assert len(offered) == 1
+    assert offered[0]["awaiting_my_approval"] is True
+    assert offered[0]["status"] == "suggested"
 
     session_id = _session(client, couple)
 
@@ -464,7 +474,13 @@ def test_editing_approved_memory_resets_partner_approval(client, couple):
     assert edited["status"] == "suggested"
     assert edited["approvals"] == [aya_id], "the author keeps their own approval"
     partner_view = client.get("/api/memories", headers=bassem).json()["memories"]
-    assert partner_view == [], "edited content needs fresh approval"
+    # The partner sees the new text only as an offer (finding H-2): the earlier
+    # approval is gone until they approve this version.
+    assert [item["awaiting_my_approval"] for item in partner_view] == [True], (
+        "edited content needs fresh approval"
+    )
+    assert partner_view[0]["content"] == "Something else entirely."
+    assert partner_view[0]["status"] == "suggested"
 
     # The partner must approve the new text before either of them sees it as agreed.
     again = client.post(f"/api/memories/{memory['id']}/approve", headers=bassem).json()

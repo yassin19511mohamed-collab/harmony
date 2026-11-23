@@ -71,11 +71,19 @@ def visible_memories(
     room_id: int | None = None,
     include_archived: bool = False,
     include_private: bool = True,
+    include_pending_offers: bool = False,
 ) -> list[Memory]:
     """Private memories belong to their author; shared ones need both approvals.
 
     ``include_private=False`` is used by endpoints that also serve ordinary
     (non-unlocked) requests, so those callers only ever see shared memories.
+
+    ``include_pending_offers`` adds shared memories the *other* partner wrote
+    and the viewer has not approved yet. That is an offer the viewer is being
+    asked to decide on, so it belongs on their memory screen; without it the
+    decision could never be reached. It stays off elsewhere: summary surfaces
+    and every joint output only ever carry memories that are already shared
+    (``approved_shared_memories``).
 
     This is a *viewer* view: the author always sees their own shared memory,
     including while it waits for approval. Never feed the result into joint AI
@@ -99,6 +107,9 @@ def visible_memories(
             continue
         approvals = set(memory.approvals or [])
         if viewer.id in approvals and required.issubset(approvals):
+            visible.append(memory)
+            continue
+        if include_pending_offers and memory.owner_profile_id in required:
             visible.append(memory)
     return visible
 
