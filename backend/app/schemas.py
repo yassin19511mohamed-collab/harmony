@@ -35,9 +35,18 @@ class UnlockRequest(BaseModel):
     pin: str = ""
 
 
+class PinSetupRequest(BaseModel):
+    """First PIN for a profile that has none (audit finding H-1)."""
+
+    pin: str = Field(min_length=4, max_length=32)
+
+
 class TokenResponse(BaseModel):
     token: str
-    private_token: str
+    # Private access needs a PIN. A profile without one only receives the
+    # ordinary token and is told why (audit finding H-1).
+    private_token: str | None = None
+    pin_required: bool = False
     profile: dict
 
 

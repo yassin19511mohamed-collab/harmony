@@ -160,9 +160,9 @@ export function Settings() {
               {activeProfile.pin_enabled ? <Badge tone="mint">PIN on</Badge> : <Badge tone="neutral">No PIN</Badge>}
             </div>
             <p className="mt-2 text-sm leading-relaxed text-ink-500">
-              A PIN stops Harmony from opening your private notes by accident. It is not strong
-              security: anyone with full access to this device could bypass it. Use your phone or
-              computer's own lock screen for real protection.
+              Your PIN is the only way into your private notes, and they stay closed until you set
+              one. It is not strong security: anyone with full access to this device could bypass
+              it. Use your phone or computer's own lock screen for real protection.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <input
@@ -195,8 +195,8 @@ export function Settings() {
             <ul className="mt-4 space-y-3 text-sm text-ink-600">
               <li className="flex gap-2.5">
                 <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0 text-mint-600" />
-                Private topics and notes are only returned after you unlock this profile
-                (with your PIN when one is set).
+                Private topics and notes are only returned after you unlock this profile with your
+                PIN. A profile without a PIN has no private access at all.
               </li>
               <li className="flex gap-2.5">
                 <Icon name="users" className="mt-0.5 h-4 w-4 shrink-0 text-mint-600" />
@@ -274,8 +274,8 @@ export function Settings() {
             </ul>
             {partner && (
               <p className="mt-4 text-xs leading-relaxed text-ink-400">
-                Switching profiles never reveals the other person's private notes. Harmony asks for a
-                PIN when one is set.
+                Switching profiles never reveals the other person's private notes: each profile
+                opens only with its own PIN.
               </p>
             )}
           </section>

@@ -49,19 +49,36 @@ export function ProfileGate() {
 }
 
 export function UnlockScreen() {
-  const { activeProfile, partner, unlock, switchProfile } = useApp()
+  const { activeProfile, partner, unlock, setPin: savePin, switchProfile } = useApp()
   const [pin, setPin] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   if (!activeProfile) return null
 
+  // Without a PIN there is no private access at all: the profile's notes stay
+  // closed until its owner creates one. This is the only way in, and it is
+  // deliberately not something the other partner can do for them.
+  const needsPinSetup = !activeProfile.pin_enabled
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    setBusy(true)
     setError(null)
+    if (needsPinSetup) {
+      if (pin.length < 4) {
+        setError('Choose a PIN with at least 4 characters.')
+        return
+      }
+      if (pin !== confirmPin) {
+        setError('The two PINs do not match.')
+        return
+      }
+    }
+    setBusy(true)
     try {
-      await unlock(activeProfile.id, pin)
+      if (needsPinSetup) await savePin(activeProfile.id, pin)
+      else await unlock(activeProfile.id, pin)
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -77,28 +94,47 @@ export function UnlockScreen() {
         </span>
         <h1 className="mt-5 text-2xl">Welcome back, {activeProfile.display_name}</h1>
         <p className="mt-2 text-sm text-ink-500">
-          {activeProfile.pin_enabled
-            ? 'Enter your PIN to open this profile.'
-            : 'This profile has no PIN. Continue to open it.'}
+          {needsPinSetup
+            ? 'Choose a PIN to open this profile. Your private topics and notes stay closed until you do.'
+            : 'Enter your PIN to open this profile.'}
         </p>
 
         <form onSubmit={submit} className="mt-6 space-y-3">
-          {activeProfile.pin_enabled && (
-            <input
-              className="field text-center text-lg tracking-[0.4em]"
-              type="password"
-              inputMode="numeric"
-              autoFocus
-              placeholder="••••"
-              value={pin}
-              onChange={(event) => setPin(event.target.value)}
-              maxLength={32}
-            />
+          <input
+            className={
+              needsPinSetup
+                ? 'field text-center'
+                : 'field text-center text-lg tracking-[0.4em]'
+            }
+            type="password"
+            inputMode="numeric"
+            autoFocus
+            placeholder={needsPinSetup ? 'New PIN — 4 or more characters' : '••••'}
+            value={pin}
+            onChange={(event) => setPin(event.target.value)}
+            maxLength={32}
+          />
+          {needsPinSetup && (
+            <>
+              <input
+                className="field text-center"
+                type="password"
+                inputMode="numeric"
+                placeholder="Repeat PIN"
+                value={confirmPin}
+                onChange={(event) => setConfirmPin(event.target.value)}
+                maxLength={32}
+              />
+              <p className="text-left text-xs leading-relaxed text-ink-400">
+                Choose a PIN only you know. It is the only way into your private notes on this
+                device.
+              </p>
+            </>
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button type="submit" className="btn-primary w-full" disabled={busy}>
             {busy ? <Spinner /> : <Icon name="lock" className="h-4 w-4" />}
-            {activeProfile.pin_enabled ? 'Unlock' : 'Continue'}
+            {needsPinSetup ? 'Set PIN and continue' : 'Unlock'}
           </button>
         </form>
 

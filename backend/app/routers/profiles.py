@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session as DbSession
 
 from ..config import get_settings
@@ -16,11 +17,13 @@ from ..models import (
     Profile,
     Room,
     SafetyCheck,
+    Session,
     utcnow,
 )
 from ..rate_limit import UNLOCK_FAILED, too_many_attempts, unlock_guards, unlock_limiter
 from ..schemas import (
     BootstrapRequest,
+    PinSetupRequest,
     ProfileUpdate,
     TokenResponse,
     UnlockRequest,
@@ -35,6 +38,7 @@ from ..security import (
     spend_pin_verification,
     verify_pin,
 )
+from ..services.reports import withdraw_consent
 
 router = APIRouter(tags=["profiles"])
 
@@ -156,6 +160,10 @@ def unlock(
     Repeated failures lock the profile and the caller's address out, and the
     check runs *before* the PIN is verified, so a correct PIN does not bypass an
     active lockout.
+
+    A profile without a PIN gets the ordinary token and nothing else: an absent
+    PIN is not a credential, so private content stays closed until the owner
+    sets one through ``POST /profiles/{id}/pin`` (audit finding H-1).
     """
     settings = get_settings()
     guards = unlock_guards(
@@ -179,6 +187,15 @@ def unlock(
             # Same work and same answer as a wrong PIN: existence must not leak.
             spend_pin_verification(payload.pin)
             raise HTTPException(status.HTTP_403_FORBIDDEN, UNLOCK_FAILED)
+        if not profile.pin_hash:
+            unlock_limiter.succeeded(guards)
+            profile.last_active_at = utcnow()
+            db.commit()
+            return TokenResponse(
+                token=_issue_token(profile, PROFILE_SCOPE),
+                pin_required=True,
+                profile=profile_out(profile),
+            )
         if not verify_pin(payload.pin, profile.pin_hash):
             raise HTTPException(status.HTTP_403_FORBIDDEN, UNLOCK_FAILED)
     except Exception:
@@ -192,6 +209,65 @@ def unlock(
         private_token=_issue_token(profile, PRIVATE_SCOPE),
         profile=profile_out(profile),
     )
+
+
+@router.post("/profiles/{profile_id}/pin")
+def set_initial_pin(
+    profile_id: int,
+    payload: PinSetupRequest,
+    request: Request,
+    profile: Profile = Depends(get_current_profile),
+    db: DbSession = Depends(get_db),
+):
+    """Set the first PIN for a profile that has none.
+
+    Private content is closed until a PIN exists, so the owner needs one write
+    that works before they can unlock anything. It requires this profile's own
+    ordinary token, which bootstrap issues to the browser for the profile the
+    person is using, and it is throttled like unlock so the endpoint cannot be
+    used as a remote shortcut.
+
+    This is deliberately the *only* PIN write that accepts an ordinary token:
+    once a PIN exists, changing or clearing it requires private access. Until
+    individual accounts exist, the saved ordinary tokens on the device are the
+    trust boundary for this first claim, so it is a bootstrap step, not proof of
+    identity.
+    """
+    if profile_id != profile.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only protect your own profile")
+    if profile.pin_hash:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "pin_already_set",
+                "message": "This profile already has a PIN. Unlock it to change the PIN.",
+            },
+        )
+
+    settings = get_settings()
+    guards = unlock_guards(
+        profile.id,
+        request.client.host if request.client else None,
+        settings.secret_key,
+        settings.unlock_profile_policy,
+        settings.unlock_ip_policy,
+    )
+    retry_after = unlock_limiter.begin(guards)
+    if retry_after:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            too_many_attempts(retry_after),
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        profile.pin_hash = hash_pin(payload.pin)
+        db.commit()
+    finally:
+        # Release the reservation either way: a failed commit is not a guess.
+        unlock_limiter.succeeded(guards)
+    db.refresh(profile)
+    return {"profile": profile_out(profile)}
 
 
 @router.patch("/profiles/{profile_id}")
@@ -228,7 +304,28 @@ def delete_my_data(
 
     Joint-session rows remain for the other partner but no longer reference this
     profile. Deleting the last profile removes the couple and all its rooms.
+
+    Verbatim words in stored reports are withdrawn before the profile goes
+    (audit finding M-1): the profile's consent is revoked, the session's
+    effective consent is recomputed, and each affected report is rewritten
+    through the consent-safe path. Without this a deleted partner's own words
+    stayed readable by the other partner.
     """
+    sessions = (
+        db.query(Session)
+        .filter(
+            or_(
+                Session.first_speaker_id == profile.id,
+                Session.second_speaker_id == profile.id,
+            )
+        )
+        .all()
+    )
+    for session in sessions:
+        # Consent cannot outlive the person who gave it. Without this the other
+        # partner kept a report quoting the deleted profile (audit finding M-1).
+        withdraw_consent(db, session, profile.id)
+
     db.query(OnboardingAnswer).filter(OnboardingAnswer.profile_id == profile.id).delete()
     db.query(OnboardingState).filter(OnboardingState.profile_id == profile.id).delete()
     db.query(SafetyCheck).filter(SafetyCheck.profile_id == profile.id).delete()

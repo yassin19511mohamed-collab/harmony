@@ -51,8 +51,13 @@ def hash_pin(pin: str) -> str:
 
 
 def verify_pin(pin: str, stored: str | None) -> bool:
+    """Check a PIN against its stored hash.
+
+    A profile without a hash has no PIN to verify, so this returns ``False``: an
+    absent PIN is never accepted as proof of anything (audit finding H-1).
+    """
     if not stored:
-        return True
+        return False
     try:
         algorithm, iterations, salt_b64, digest_b64 = stored.split("$")
         if algorithm != "pbkdf2_sha256":

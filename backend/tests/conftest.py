@@ -56,8 +56,20 @@ def couple(client):
         name: {"Authorization": f"Bearer {tokens[str(profile['id'])]}"}
         for name, profile in profiles.items()
     }
+    # Private content is closed until a profile has a PIN (audit finding H-1),
+    # so every fixture profile sets its own and unlocks with it.
+    pins = {name: f"{profile['id']}mint" for name, profile in profiles.items()}
+    for name, profile in profiles.items():
+        created = client.post(
+            f"/api/profiles/{profile['id']}/pin",
+            headers=headers[name],
+            json={"pin": pins[name]},
+        )
+        assert created.status_code == 200, created.text
     private_headers = {
-        name: {"Authorization": f"Bearer {unlock(client, profile['id'])['private_token']}"}
+        name: {
+            "Authorization": f"Bearer {unlock(client, profile['id'], pins[name])['private_token']}"
+        }
         for name, profile in profiles.items()
     }
     rooms = client.get("/api/rooms", headers=headers["Aya"]).json()["rooms"]
@@ -65,12 +77,13 @@ def couple(client):
         "profiles": profiles,
         "headers": headers,
         "private_headers": private_headers,
+        "pins": pins,
         "rooms": {room["title"]: room for room in rooms},
     }
 
 
-def unlock(client, profile_id: int, pin: str = "") -> dict:
-    """Exchange a PIN (or nothing, when no PIN is set) for both tokens."""
+def unlock(client, profile_id: int, pin: str) -> dict:
+    """Exchange the profile's PIN for both tokens."""
     response = client.post(f"/api/profiles/{profile_id}/unlock", json={"pin": pin})
     assert response.status_code == 200, response.text
     return response.json()

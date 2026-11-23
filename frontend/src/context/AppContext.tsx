@@ -35,7 +35,8 @@ interface AppValue {
   refreshProfiles: () => Promise<void>
   bootstrap: (payload: BootstrapPayload) => Promise<void>
   switchProfile: (id: number) => void
-  unlock: (id: number, pin: string) => Promise<void>
+  unlock: (id: number, pin: string) => Promise<{ pinRequired: boolean }>
+  setPin: (id: number, pin: string) => Promise<void>
   relock: () => void
   signOut: () => void
   applyProfileUpdate: (profile: Profile) => void
@@ -47,6 +48,13 @@ interface StatusResponse {
   initialized: boolean
   couple: Couple | null
   profiles: Profile[]
+}
+
+interface UnlockResponse {
+  token: string
+  private_token?: string | null
+  pin_required?: boolean
+  profile: Profile
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -155,6 +163,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setInitialized(true)
   }, [])
 
+  const applyProfileUpdate = useCallback((profile: Profile) => {
+    setProfiles((current) => current.map((item) => (item.id === profile.id ? profile : item)))
+  }, [])
+
   const switchProfile = useCallback((id: number) => {
     // Private authorization never follows a profile switch: the next profile
     // must unlock (or continue) on its own.
@@ -166,18 +178,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const unlock = useCallback(async (id: number, pin: string) => {
-    const response = await api<{ token: string; private_token: string; profile: Profile }>(
-      `/profiles/${id}/unlock`,
-      { method: 'POST', body: { pin } },
-    )
+    const response = await api<UnlockResponse>(`/profiles/${id}/unlock`, {
+      method: 'POST',
+      body: { pin },
+    })
     authStore.setToken(id, { token: response.token })
     privateAuth.clearAll()
-    privateAuth.set(id, response.private_token)
+    // A profile without a PIN receives no private token: private content stays
+    // closed until the owner sets one.
+    if (response.private_token) privateAuth.set(id, response.private_token)
     setAuthRevision((n) => n + 1)
     authStore.setActive(id)
     setTokenMap(authStore.tokens())
     setActiveId(id)
-  }, [])
+    if (response.profile) applyProfileUpdate(response.profile)
+    return { pinRequired: Boolean(response.pin_required) }
+  }, [applyProfileUpdate])
+
+  const setPin = useCallback(
+    async (id: number, pin: string) => {
+      // Private content is closed until a PIN exists, so the first PIN is the
+      // one write the server accepts with an ordinary token. A PIN-less profile
+      // can always obtain that token from unlock, even after localStorage was
+      // cleared, so the owner can never be locked out of their own profile.
+      let ordinary = authStore.tokens()[String(id)]?.token ?? null
+      if (!ordinary) {
+        const opened = await api<UnlockResponse>(`/profiles/${id}/unlock`, {
+          method: 'POST',
+          body: { pin: '' },
+        })
+        ordinary = opened.token
+        authStore.setToken(id, { token: opened.token })
+        setTokenMap(authStore.tokens())
+      }
+      const response = await api<{ profile: Profile }>(`/profiles/${id}/pin`, {
+        method: 'POST',
+        body: { pin },
+        token: ordinary,
+      })
+      applyProfileUpdate(response.profile)
+      await unlock(id, pin)
+    },
+    [applyProfileUpdate, unlock],
+  )
 
   const relock = useCallback(() => {
     privateAuth.clearAll()
@@ -190,10 +233,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthRevision((n) => n + 1)
     setTokenMap({})
     setActiveId(null)
-  }, [])
-
-  const applyProfileUpdate = useCallback((profile: Profile) => {
-    setProfiles((current) => current.map((item) => (item.id === profile.id ? profile : item)))
   }, [])
 
   const value: AppValue = {
@@ -213,6 +252,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     bootstrap,
     switchProfile,
     unlock,
+    setPin,
     relock,
     signOut,
     applyProfileUpdate,

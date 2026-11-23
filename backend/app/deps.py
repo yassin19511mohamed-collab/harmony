@@ -50,7 +50,9 @@ def get_current_profile(
     """
     profile, payload = _profile_from_token(authorization, db, required_scope=None)
     private_ok = False
-    if payload.get("scope") == PRIVATE_SCOPE:
+    # A profile without a PIN never has private access, whatever a stale token
+    # claims: private content stays closed until the owner sets one (H-1).
+    if payload.get("scope") == PRIVATE_SCOPE and profile.pin_hash:
         expected = private_token_version(profile.pin_hash, get_settings().secret_key)
         private_ok = payload.get("pv") == expected
     profile._has_private_scope = private_ok  # type: ignore[attr-defined]

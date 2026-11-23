@@ -392,6 +392,22 @@ def scrub_session_reports(db: DbSession, session: Session) -> None:
         report.payload = _consent_safe_payload(**_light_fields(db, session, report.payload or {}))
 
 
+def withdraw_consent(db: DbSession, session: Session, profile_id: int) -> None:
+    """Revoke one partner's transcript consent for a session.
+
+    Mirrors the consent endpoint: the effective flag is recomputed and the
+    stored report is rewritten when consent no longer stands. Used on account
+    deletion, where consent cannot outlive the person who gave it.
+    """
+    if session.first_speaker_id == profile_id:
+        session.transcript_consent_a = False
+    if session.second_speaker_id == profile_id:
+        session.transcript_consent_b = False
+    session.transcript_consent = bool(session.transcript_consent_a and session.transcript_consent_b)
+    if not session.transcript_consent:
+        scrub_session_reports(db, session)
+
+
 def generate_report(db: DbSession, session: Session) -> Report:
     ctx = build_report_context(db, session)
     payload = _normalize(get_ai_provider().build_report(ctx), ctx)

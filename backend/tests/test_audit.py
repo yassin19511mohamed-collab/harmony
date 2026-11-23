@@ -288,7 +288,7 @@ def test_unauthorized_and_forged_tokens_are_rejected(client, couple):
     assert client.get("/api/onboarding").status_code == 401
     assert client.get("/api/onboarding", headers={"Authorization": "Bearer nonsense"}).status_code == 401
 
-    good = client.post(f"/api/profiles/{aya_id}/unlock", json={}).json()["token"]
+    good = couple["headers"]["Aya"]["Authorization"].split(" ", 1)[1]
     body, signature = good.split(".")
     tampered = f"{body}.{signature[:-2]}AA"
     assert client.get("/api/onboarding", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
@@ -770,15 +770,20 @@ def test_pin_gates_reading_private_content(client, couple):
 
 
 def _private(profile_id: int, ttl_minutes: int = 20, scope: str = "private") -> str:
+    """A hand-signed token carrying the profile's *current* PIN version."""
+    from app.db import SessionLocal
+    from app.models import Profile
     from app.security import create_token, private_token_version
 
     secret = "test-secret-key-not-for-production"
+    with SessionLocal() as db:
+        stored = db.get(Profile, profile_id).pin_hash
     return create_token(
         profile_id,
         secret,
         ttl_minutes,
         scope=scope,
-        private_version=private_token_version(None, secret),
+        private_version=private_token_version(stored, secret),
     )
 
 
@@ -913,7 +918,7 @@ def test_private_access_works_after_valid_unlock(client, couple):
         json={"content": "private detail", "scope": "private"},
     )
 
-    unlocked = unlock(client, aya_id)
+    unlocked = unlock(client, aya_id, couple["pins"]["Aya"])
     assert unlocked["token"] != unlocked["private_token"]
     headers = {"Authorization": f"Bearer {unlocked['private_token']}"}
 

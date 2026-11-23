@@ -18,7 +18,7 @@ the Phase 2–5 flows (rooms, sessions, memories, reports, safety). See
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router         |
 | Backend  | Python 3.11+, FastAPI, SQLAlchemy 2, SQLite                    |
 | AI       | Provider-independent layer: `heuristic` (default) or `openai`  |
-| Auth     | Per-profile signed tokens; optional PIN gate for private notes |
+| Auth     | Per-profile signed tokens; PIN-gated private notes |
 
 Supabase/PostgreSQL is the intended production database. The backend talks to SQLAlchemy
 only, so switching is a `HARMONY_DATABASE_URL` change plus a driver. Nothing in the browser
@@ -129,12 +129,19 @@ receives data it is not allowed to show.
 - **Safety.** The check-in answers are never returned to the partner. A high-risk answer
   blocks the joint session for both partners and returns individual guidance and resources
   to the person who reported it.
-- **PIN gate.** If a profile sets a PIN, private memories and private notes require a token
-  issued by a PIN-verified unlock. The UI and code comments state plainly that a local PIN
-  is a convenience lock: anyone with full device access can bypass it. It prevents
-  accidental exposure on a shared device, not a determined attacker.
+- **PIN gate.** Private memories and private notes require a token issued by a PIN-verified
+  unlock, and a profile without a PIN has no private access at all: private content stays
+  closed until its owner sets one through `POST /profiles/{id}/pin`. That first PIN is the
+  only PIN write accepted with an ordinary token; every later change needs private access.
+  The UI and code comments state plainly that a local PIN is a convenience lock: anyone
+  with full device access can bypass it. It prevents accidental exposure on a shared
+  device, not a determined attacker. Until individual accounts exist, the device's saved
+  ordinary tokens are the trust boundary for first-PIN setup, so someone who can already
+  use this device as a PIN-less profile could claim it.
 - **Deletion.** Users can delete individual memories and delete a profile with its private
-  data; deleting a room cascades its sessions, reports, and memories.
+  data; deleting a room cascades its sessions, reports, and memories. Deleting a profile
+  also withdraws that partner's transcript consent and rewrites every affected report, so
+  their words do not stay readable by the other partner.
 
 ## AI layer
 
