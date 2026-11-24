@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { errorMessage } from '../lib/api'
 import { useApi, useDocumentTitle } from '../lib/hooks'
@@ -152,6 +153,20 @@ export function Settings() {
                 Save profile
               </button>
             </form>
+            <div className="mt-5 flex items-center justify-between border-t border-mint-50 pt-4">
+              <div>
+                <p className="text-sm font-medium">Your topics</p>
+                <p className="mt-0.5 text-xs text-ink-400">
+                  What you want to talk about, and what you share with your partner.
+                </p>
+              </div>
+              <Link
+                to="/onboarding"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-mint-700 hover:text-mint-800"
+              >
+                Review <Icon name="arrow" className="h-4 w-4" />
+              </Link>
+            </div>
           </section>
 
           <section className="card p-6">

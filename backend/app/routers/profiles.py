@@ -15,7 +15,6 @@ from ..models import (
     OnboardingAnswer,
     OnboardingState,
     Profile,
-    Room,
     SafetyCheck,
     Session,
     utcnow,
@@ -41,13 +40,6 @@ from ..security import (
 from ..services.reports import withdraw_consent
 
 router = APIRouter(tags=["profiles"])
-
-DEFAULT_ROOMS = [
-    ("General Relationship", "Everyday life, feelings and how things are going.", "heart"),
-    ("Communication Issues", "How you talk, listen and repair after disagreements.", "chat"),
-    ("Future Plans", "Marriage, children, money, home and career.", "compass"),
-    ("Trust and Understanding", "Trust, honesty, jealousy and feeling understood.", "shield"),
-]
 
 
 def _issue_token(profile: Profile, scope: str) -> str:
@@ -103,8 +95,6 @@ def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
     db.add_all(profiles)
     db.flush()
 
-    for title, description, icon in DEFAULT_ROOMS:
-        db.add(Room(couple_id=couple.id, title=title, description=description, icon=icon))
     for profile in profiles:
         db.add(OnboardingState(profile_id=profile.id))
 

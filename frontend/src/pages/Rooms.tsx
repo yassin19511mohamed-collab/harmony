@@ -5,13 +5,36 @@ import { errorMessage } from '../lib/api'
 import type { Room } from '../lib/types'
 import { EmptyState, Icon, PageHeader, ProgressBadge, Spinner } from '../components/ui'
 
-const ICON_CHOICES = [
-  { value: 'chat', label: 'Conversation' },
-  { value: 'heart', label: 'Connection' },
-  { value: 'compass', label: 'Plans' },
-  { value: 'shield', label: 'Trust' },
-  { value: 'leaf', label: 'Growth' },
-  { value: 'note', label: 'Notes' },
+const TEMPLATES = [
+  { id: 'custom', label: 'My own topic', title: '', description: '', icon: 'chat' },
+  {
+    id: 'general',
+    label: 'General relationship',
+    title: 'General relationship',
+    description: 'Everyday life, feelings and how things are going.',
+    icon: 'heart',
+  },
+  {
+    id: 'communication',
+    label: 'Communication',
+    title: 'Communication',
+    description: 'How we talk, listen and repair after disagreements.',
+    icon: 'chat',
+  },
+  {
+    id: 'plans',
+    label: 'Future plans',
+    title: 'Future plans',
+    description: 'Marriage, children, money, home and career.',
+    icon: 'compass',
+  },
+  {
+    id: 'trust',
+    label: 'Trust',
+    title: 'Trust',
+    description: 'Trust, honesty, jealousy and feeling understood.',
+    icon: 'shield',
+  },
 ]
 
 export function Rooms() {
@@ -19,23 +42,41 @@ export function Rooms() {
   const api = useApi()
   const rooms = useLoader(() => api<{ rooms: Room[] }>('/rooms'), [api])
   const [creating, setCreating] = useState(false)
+  const [template, setTemplate] = useState('custom')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [icon, setIcon] = useState('chat')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const reset = () => {
+    setTemplate('custom')
+    setTitle('')
+    setDescription('')
+    setIcon('chat')
+    setError(null)
+  }
+
+  const pickTemplate = (id: string) => {
+    const choice = TEMPLATES.find((item) => item.id === id) ?? TEMPLATES[0]
+    setTemplate(id)
+    setTitle(choice.title)
+    setDescription(choice.description)
+    setIcon(choice.icon)
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!title.trim()) return
+    if (!title.trim()) {
+      setError('Give the room a name.')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
       await api('/rooms', { method: 'POST', body: { title, description, icon } })
-      setTitle('')
-      setDescription('')
-      setIcon('chat')
       setCreating(false)
+      reset()
       await rooms.reload()
     } catch (caught) {
       setError(errorMessage(caught))
@@ -49,9 +90,16 @@ export function Rooms() {
       <PageHeader
         eyebrow="Spaces"
         title="Your rooms"
-        description="Each room keeps its own sessions, reports, agreements and memories. Nothing moves between rooms on its own."
+        description="A room keeps its own sessions, reports and agreements. Make as many or as few as you like."
         action={
-          <button type="button" className="btn-primary" onClick={() => setCreating((value) => !value)}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setCreating((value) => !value)
+              setError(null)
+            }}
+          >
             <Icon name="plus" className="h-4 w-4" />
             New room
           </button>
@@ -60,11 +108,28 @@ export function Rooms() {
 
       {creating && (
         <form onSubmit={submit} className="card mb-6 p-6 rise-in">
-          <h2 className="section-title">Create a room</h2>
+          <h2 className="section-title">New room</h2>
           <p className="mt-1 text-sm text-ink-500">
-            Give it a clear focus so conversations stay contained.
+            Start from an idea below, or write your own. Everything stays editable.
           </p>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div className="mt-4 flex flex-wrap gap-2">
+            {TEMPLATES.map((choice) => (
+              <button
+                key={choice.id}
+                type="button"
+                onClick={() => pickTemplate(choice.id)}
+                aria-pressed={template === choice.id}
+                className={`rounded-full border px-4 py-1.5 text-sm transition ${
+                  template === choice.id
+                    ? 'border-mint-400 bg-mint-50 font-semibold text-mint-800'
+                    : 'border-mint-100 text-ink-600 hover:border-mint-300'
+                }`}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-5 grid gap-4">
             <div>
               <label className="label" htmlFor="room-title">
                 Room name
@@ -80,35 +145,18 @@ export function Rooms() {
               />
             </div>
             <div>
-              <label className="label" htmlFor="room-icon">
-                Icon
+              <label className="label" htmlFor="room-description">
+                What is it for? <span className="font-normal text-ink-400">Optional</span>
               </label>
-              <select
-                id="room-icon"
-                className="field"
-                value={icon}
-                onChange={(event) => setIcon(event.target.value)}
-              >
-                {ICON_CHOICES.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </select>
+              <textarea
+                id="room-description"
+                className="field min-h-[72px] resize-y"
+                placeholder="A short description you both understand."
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                maxLength={2000}
+              />
             </div>
-          </div>
-          <div className="mt-4">
-            <label className="label" htmlFor="room-description">
-              What is this room for?
-            </label>
-            <textarea
-              id="room-description"
-              className="field min-h-[80px] resize-y"
-              placeholder="A short description you both understand."
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              maxLength={2000}
-            />
           </div>
           {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
           <div className="mt-5 flex gap-2">
@@ -116,7 +164,14 @@ export function Rooms() {
               {busy ? <Spinner /> : <Icon name="plus" className="h-4 w-4" />}
               Create room
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setCreating(false)}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setCreating(false)
+                reset()
+              }}
+            >
               Cancel
             </button>
           </div>
@@ -160,7 +215,7 @@ export function Rooms() {
         <EmptyState
           icon="chat"
           title="No rooms yet"
-          description="Create your first room to give a conversation a clear focus."
+          description="Make your first room to give a conversation a clear focus."
           action={
             <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
               <Icon name="plus" className="h-4 w-4" /> New room

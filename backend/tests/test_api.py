@@ -80,7 +80,7 @@ def test_health_and_initial_state(client):
     assert client.get("/api/bootstrap/status").json()["initialized"] is False
 
 
-def test_bootstrap_creates_profiles_and_rooms_once(client, couple):
+def test_bootstrap_creates_profiles_once(client, couple):
     assert client.get("/api/bootstrap/status").json()["initialized"] is True
     assert set(couple["profiles"]) == {"Aya", "Bassem"}
     assert "Communication Issues" in couple["rooms"]
@@ -93,6 +93,31 @@ def test_bootstrap_creates_profiles_and_rooms_once(client, couple):
         },
     )
     assert duplicate.status_code == 409
+
+
+def test_new_space_starts_with_no_rooms(client):
+    created = client.post(
+        "/api/bootstrap",
+        json={"couple_name": "Sam & Lee", "partner_a_name": "Sam", "partner_b_name": "Lee"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    sam = {"Authorization": f"Bearer {body['tokens'][str(body['profiles'][0]['id'])]}"}
+    assert client.get("/api/rooms", headers=sam).json()["rooms"] == []
+
+
+def test_room_title_and_description_are_free_text(client, couple):
+    created = client.post(
+        "/api/rooms",
+        headers=couple["headers"]["Aya"],
+        json={"title": "Us, after the baby", "description": "Sleep, family, who does what."},
+    )
+    assert created.status_code == 201, created.text
+    room = created.json()["room"]
+    assert room["title"] == "Us, after the baby"
+    assert room["description"] == "Sleep, family, who does what."
+    listed = client.get("/api/rooms", headers=couple["headers"]["Aya"]).json()["rooms"]
+    assert "Us, after the baby" in [row["title"] for row in listed]
 
 
 def test_requires_authentication(client, couple):

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+from conftest import STARTER_ROOMS
+
 MARK_A = "AYA-ONLY-WORDS-I-feel-invisible-at-home"
 MARK_B = "BASSEM-ONLY-WORDS-I-shut-down-and-go-quiet"
 PRIVATE_NOTE = "MY-PRIVATE-NOTE-NOBODY-ELSE-SEES"
@@ -44,8 +46,12 @@ def _bootstrap(client):
         }
         for name, profile_id in names.items()
     }
-    rooms = client.get("/api/rooms", headers=headers["Aya"]).json()["rooms"]
-    return names, headers, private, {room["title"]: room["id"] for room in rooms}
+    room_ids = {}
+    for room in STARTER_ROOMS:
+        created = client.post("/api/rooms", headers=headers["Aya"], json=room)
+        assert created.status_code == 201, created.text
+        room_ids[room["title"]] = created.json()["room"]["id"]
+    return names, headers, private, room_ids
 
 
 def _safe(client, headers, session_id):

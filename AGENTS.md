@@ -100,6 +100,19 @@ Tests: `tests/test_rate_limit.py` (limiter units with a fake clock) and
 `client` fixture calls `unlock_limiter.reset()`, so limiter state cannot leak between
 tests.
 
+## Empty start every space makes its own content
+
+`POST /bootstrap` creates the couple and the two partner profiles, nothing else. Rooms are
+created by the couple (`POST /rooms` with a free-text `title`, optional `description` and
+`icon`), and the Rooms page offers prompt chips (general relationship, communication,
+future plans, trust) that only fill the form; the couple can edit or replace every field.
+Tests that need rooms call `STARTER_ROOMS` from `tests/conftest.py`, either through the
+`couple` fixture or by posting them explicitly.
+
+Primary navigation is dashboard, rooms, reports, memories and settings. Onboarding is
+reached from the dashboard prompt and the "Your topics" row in Settings rather than from
+the sidebar.
+
 ## Conventions
 
 - Backend line length 100 (ruff config in `pyproject.toml`), Python 3.11+.

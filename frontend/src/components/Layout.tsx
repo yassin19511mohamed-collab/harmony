@@ -6,7 +6,6 @@ import { Icon, Disclaimer } from './ui'
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'home', end: true },
   { to: '/rooms', label: 'Rooms', icon: 'chat' },
-  { to: '/onboarding', label: 'Your topics', icon: 'note' },
   { to: '/reports', label: 'Reports', icon: 'book' },
   { to: '/memories', label: 'Memories', icon: 'leaf' },
   { to: '/settings', label: 'Settings', icon: 'settings' },

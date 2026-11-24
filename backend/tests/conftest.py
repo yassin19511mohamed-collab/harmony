@@ -25,6 +25,32 @@ from app.main import app  # noqa: E402
 from app.rate_limit import unlock_limiter  # noqa: E402
 
 
+# Bootstrap no longer creates rooms: a new space starts empty so nothing appears
+# that the couple did not make. Tests that need rooms create these.
+STARTER_ROOMS = [
+    {
+        "title": "General Relationship",
+        "description": "Everyday life, feelings and how things are going.",
+        "icon": "heart",
+    },
+    {
+        "title": "Communication Issues",
+        "description": "How you talk, listen and repair after disagreements.",
+        "icon": "chat",
+    },
+    {
+        "title": "Future Plans",
+        "description": "Marriage, children, money, home and career.",
+        "icon": "compass",
+    },
+    {
+        "title": "Trust and Understanding",
+        "description": "Trust, honesty, jealousy and feeling understood.",
+        "icon": "shield",
+    },
+]
+
+
 @pytest.fixture()
 def client():
     Base.metadata.drop_all(bind=engine)
@@ -72,13 +98,17 @@ def couple(client):
         }
         for name, profile in profiles.items()
     }
-    rooms = client.get("/api/rooms", headers=headers["Aya"]).json()["rooms"]
+    rooms = {}
+    for room in STARTER_ROOMS:
+        created = client.post("/api/rooms", headers=headers["Aya"], json=room)
+        assert created.status_code == 201, created.text
+        rooms[room["title"]] = created.json()["room"]
     return {
         "profiles": profiles,
         "headers": headers,
         "private_headers": private_headers,
         "pins": pins,
-        "rooms": {room["title"]: room for room in rooms},
+        "rooms": rooms,
     }
 
 
