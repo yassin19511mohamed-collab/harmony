@@ -121,6 +121,56 @@ export interface SessionState {
   report: Report | null
 }
 
+export interface SessionReflection {
+  profile_id: number
+  name: string
+  is_me: boolean
+  text: string | null
+  withheld: boolean
+}
+
+export interface SessionReviewQuestion {
+  id: number
+  kind: 'main' | 'follow_up'
+  text: string
+  status: 'pending' | 'answered' | 'skipped'
+  answer_text: string | null
+  answer_withheld: boolean
+  answered_at: string | null
+  reflections: SessionReflection[]
+}
+
+export interface SessionReviewSpeaker {
+  profile_id: number
+  name: string
+  is_me: boolean
+  order: number
+  answered: number
+  skipped: number
+  questions: SessionReviewQuestion[]
+}
+
+export interface SessionReview {
+  session: {
+    id: number
+    room_id: number
+    status: 'completed' | 'cancelled'
+    stage: SessionStage
+    first_speaker_id: number | null
+    second_speaker_id: number | null
+    transcript_consent: boolean
+    ended_early: boolean
+    started_at: string
+    completed_at: string | null
+  }
+  room: { id: number; title: string }
+  read_only: boolean
+  consent: { mine: boolean; partner: boolean; both: boolean }
+  speakers: SessionReviewSpeaker[]
+  report_id: number | null
+  safety: { my_check_done: boolean; partner_check_done: boolean }
+}
+
 export interface SafetyQuestion {
   key: string
   text: string

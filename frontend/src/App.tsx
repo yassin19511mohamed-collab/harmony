@@ -9,6 +9,7 @@ import { Rooms } from './pages/Rooms'
 import { RoomDetail } from './pages/RoomDetail'
 import { Onboarding } from './pages/Onboarding'
 import { SessionFlow } from './pages/SessionFlow'
+import { SessionReviewPage } from './pages/SessionReview'
 import { ReportDetail, Reports } from './pages/Reports'
 import { Memories } from './pages/Memories'
 import { Settings } from './pages/Settings'
@@ -40,6 +41,7 @@ function Shell() {
         <Route path="/rooms" element={<Rooms />} />
         <Route path="/rooms/:roomId" element={<RoomDetail />} />
         <Route path="/rooms/:roomId/session/:sessionId" element={<SessionFlow />} />
+        <Route path="/rooms/:roomId/session/:sessionId/review" element={<SessionReviewPage />} />
         <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/reports/:reportId" element={<ReportDetail />} />

@@ -232,11 +232,8 @@ export function RoomDetail() {
             <h2 className="section-title">Session history</h2>
             {sessions.length ? (
               <ul className="mt-4 space-y-2">
-                {sessions.map((session) => (
-                  <li
-                    key={session.id}
-                    className="flex items-center justify-between rounded-2xl border border-mint-50 px-4 py-3"
-                  >
+                {sessions.map((session) => {
+                  const summary = (
                     <div className="flex items-center gap-3">
                       <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-mint-50 text-mint-700">
                         <Icon name="chat" className="h-4 w-4" />
@@ -259,17 +256,43 @@ export function RoomDetail() {
                         </p>
                       </div>
                     </div>
-                    {session.status === 'active' ? (
-                      <Link to={`/rooms/${room.id}/session/${session.id}`} className="btn-secondary text-xs">
-                        Resume
+                  )
+                  if (session.status === 'active') {
+                    return (
+                      <li
+                        key={session.id}
+                        className="flex items-center justify-between rounded-2xl border border-mint-50 px-4 py-3"
+                      >
+                        {summary}
+                        <Link
+                          to={`/rooms/${room.id}/session/${session.id}`}
+                          className="btn-secondary text-xs"
+                        >
+                          Resume
+                        </Link>
+                      </li>
+                    )
+                  }
+                  return (
+                    <li key={session.id}>
+                      <Link
+                        to={`/rooms/${room.id}/session/${session.id}/review`}
+                        className="flex items-center justify-between rounded-2xl border border-mint-50 px-4 py-3 transition hover:border-mint-200 hover:bg-mint-50/40"
+                      >
+                        {summary}
+                        <span className="flex items-center gap-2.5">
+                          <Badge tone={session.status === 'completed' ? 'mint' : 'neutral'}>
+                            {session.status}
+                          </Badge>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-mint-700">
+                            Review
+                            <Icon name="arrow" className="h-3.5 w-3.5" />
+                          </span>
+                        </span>
                       </Link>
-                    ) : (
-                      <Badge tone={session.status === 'completed' ? 'mint' : 'neutral'}>
-                        {session.status}
-                      </Badge>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="mt-4 text-sm text-ink-400">No sessions yet in this room.</p>

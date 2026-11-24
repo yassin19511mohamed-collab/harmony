@@ -19,6 +19,7 @@ from ..schemas import (
 )
 from ..services.privacy import visible_memories
 from ..services.reports import progress_view, report_view
+from ..services.sessions import review_payload
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
@@ -174,6 +175,26 @@ def delete_room(
     room = get_room(room_id, couple, db)
     db.delete(room)
     db.commit()
+
+
+@router.get("/{room_id}/sessions/{session_id}/review")
+def session_review(
+    room_id: int,
+    session_id: int,
+    profile: Profile = Depends(get_current_profile),
+    couple: Couple = Depends(get_couple),
+    db: DbSession = Depends(get_db),
+):
+    """Read-only review of a finished session, scoped to its room."""
+    room = get_room(room_id, couple, db)
+    session = db.get(Session, session_id)
+    if session is None or session.room_id != room.id or session.couple_id != couple.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    if profile.id not in {session.first_speaker_id, session.second_speaker_id}:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not part of this session")
+    if session.status == "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This session is still in progress")
+    return review_payload(db, session, profile)
 
 
 @router.get("/{room_id}/agreements")
