@@ -57,23 +57,34 @@ def _issue_token(profile: Profile, scope: str) -> str:
     )
 
 
-@router.get("/bootstrap/status")
-def bootstrap_status(db: DbSession = Depends(get_db)):
-    couple = db.query(Couple).order_by(Couple.id).first()
-    if couple is None:
-        return {"initialized": False, "couple": None, "profiles": []}
+def _space_out(couple: Couple) -> dict:
     return {
-        "initialized": True,
-        "couple": {"id": couple.id, "name": couple.name},
+        "id": couple.id,
+        "name": couple.name,
         "profiles": [profile_out(profile) for profile in couple.profiles],
     }
 
 
-@router.post("/bootstrap", response_model=dict, status_code=status.HTTP_201_CREATED)
-def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
-    if db.query(Couple).first() is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Harmony is already set up on this device")
+@router.get("/bootstrap/status")
+def bootstrap_status(db: DbSession = Depends(get_db)):
+    """What this device holds.
 
+    One space is the normal case, but a shared device can carry several: the
+    door lists them so each couple keeps its own rooms, reports and tokens.
+    """
+    couples = db.query(Couple).order_by(Couple.id).all()
+    if not couples:
+        return {"initialized": False, "couple": None, "profiles": [], "spaces": []}
+    couple = couples[0]
+    return {
+        "initialized": True,
+        "couple": {"id": couple.id, "name": couple.name},
+        "profiles": [profile_out(profile) for profile in couple.profiles],
+        "spaces": [_space_out(item) for item in couples],
+    }
+
+
+def _create_space(db: DbSession, payload: BootstrapRequest) -> dict:
     couple = Couple(name=payload.couple_name.strip())
     db.add(couple)
     db.flush()
@@ -104,6 +115,19 @@ def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
         "profiles": [profile_out(profile) for profile in profiles],
         "tokens": {str(profile.id): _issue_token(profile, PROFILE_SCOPE) for profile in profiles},
     }
+
+
+@router.post("/bootstrap", response_model=dict, status_code=status.HTTP_201_CREATED)
+def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
+    if db.query(Couple).first() is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Harmony is already set up on this device")
+    return _create_space(db, payload)
+
+
+@router.post("/spaces", response_model=dict, status_code=status.HTTP_201_CREATED)
+def create_space(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
+    """Add another couple to this device without touching the existing one."""
+    return _create_space(db, payload)
 
 
 @router.get("/me")

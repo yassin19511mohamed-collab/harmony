@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { errorMessage } from '../lib/api'
 import { LANGUAGES } from '../lib/languages'
@@ -10,8 +11,10 @@ const PROFILE_FIELDS = [
   { id: 'b', label: "Your partner's name" },
 ]
 
-export function Setup() {
-  const { bootstrap } = useApp()
+export function Setup({ mode = 'setup' }: { mode?: 'setup' | 'add' }) {
+  const { bootstrap, createSpace } = useApp()
+  const navigate = useNavigate()
+  const adding = mode === 'add'
   const [names, setNames] = useState({ a: '', b: '' })
   const [languages, setLanguages] = useState<{ a: Language; b: Language }>({ a: 'en', b: 'en' })
   const [busy, setBusy] = useState(false)
@@ -32,13 +35,15 @@ export function Setup() {
     setBusy(true)
     setError(null)
     try {
-      await bootstrap({
+      const open = adding ? createSpace : bootstrap
+      await open({
         couple_name: `${nameA} & ${nameB}`,
         partner_a_name: nameA,
         partner_b_name: nameB,
         partner_a_language: languages.a,
         partner_b_language: languages.b,
       })
+      if (adding) navigate('/')
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -56,10 +61,11 @@ export function Setup() {
           <span className="font-display text-xl font-semibold">Harmony</span>
         </div>
 
-        <h1 className="text-3xl">Make your profiles</h1>
+        <h1 className="text-3xl">{adding ? 'Add new profiles' : 'Make your profiles'}</h1>
         <p className="mt-2 text-sm leading-relaxed text-ink-500">
-          You name them. Each person gets their own profile, language and privacy settings on this
-          device.
+          {adding
+            ? 'A separate space for another couple sharing this device. The profiles already here keep their own rooms and reports.'
+            : 'You name them. Each person gets their own profile, language and privacy settings on this device.'}
         </p>
 
         <form onSubmit={submit} className="mt-7 space-y-4">
@@ -93,7 +99,7 @@ export function Setup() {
                 >
                   {LANGUAGES.map((language) => (
                     <option key={language.value} value={language.value}>
-                      {language.label}
+                      {language.native} — {language.label}
                     </option>
                   ))}
                 </select>
@@ -110,8 +116,18 @@ export function Setup() {
 
           <button type="submit" className="btn-primary w-full" disabled={busy}>
             {busy ? <Spinner /> : <Icon name="arrow" className="h-4 w-4" />}
-            Continue
+            {adding ? 'Create profiles' : 'Continue'}
           </button>
+          {adding && (
+            <button
+              type="button"
+              className="btn-ghost w-full"
+              onClick={() => navigate('/')}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          )}
           <Disclaimer />
         </form>
       </div>

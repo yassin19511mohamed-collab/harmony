@@ -138,7 +138,7 @@ export function SessionReviewPage() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
         <div className="space-y-6">
           {hasQuestions ? (
             speakers.map((speaker) => (

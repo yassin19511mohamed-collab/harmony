@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { errorMessage } from '../lib/api'
 import { Disclaimer, Icon, Spinner } from '../components/ui'
 
 export function ProfileGate() {
-  const { profiles, couple, switchProfile } = useApp()
+  const { spaces, switchProfile } = useApp()
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-sand px-5 py-12">
@@ -17,32 +18,51 @@ export function ProfileGate() {
         </div>
         <h1 className="text-3xl">Who's here?</h1>
         <p className="mt-2 text-sm text-ink-500">
-          {couple?.name}. Each profile keeps its own private topics and notes.
+          Each profile keeps its own private topics and notes.
         </p>
 
-        <div className="mt-8 space-y-3">
-          {profiles.map((profile) => (
-            <button
-              key={profile.id}
-              type="button"
-              onClick={() => switchProfile(profile.id)}
-              className="group flex w-full items-center gap-4 rounded-3xl border border-mint-100 bg-white px-5 py-4 text-left shadow-soft transition hover:border-mint-300 hover:shadow-lift"
-            >
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-mint-100 text-lg font-bold text-mint-700">
-                {profile.display_name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="flex-1">
-                <span className="block font-semibold">{profile.display_name}</span>
-                <span className="block text-xs text-ink-400">
-                  {profile.pin_enabled ? 'PIN protected' : 'No PIN set'}
-                </span>
-              </span>
-              {profile.pin_enabled && <Icon name="lock" className="h-4 w-4 text-ink-400" />}
-              <Icon name="arrow" className="h-4 w-4 text-ink-300 transition group-hover:text-mint-600" />
-            </button>
+        <div className="mt-8 space-y-8">
+          {spaces.map((space) => (
+            <div key={space.id}>
+              {spaces.length > 1 && (
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400">
+                  {space.name}
+                </p>
+              )}
+              <div className="space-y-3">
+                {space.profiles.map((profile) => (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    onClick={() => switchProfile(profile.id)}
+                    className="group flex w-full items-center gap-4 rounded-3xl border border-mint-100 bg-white px-5 py-4 text-left shadow-soft transition hover:border-mint-300 hover:shadow-lift"
+                  >
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-mint-100 text-lg font-bold text-mint-700">
+                      {profile.display_name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{profile.display_name}</span>
+                      <span className="block text-xs text-ink-400">
+                        {profile.pin_enabled ? 'PIN protected' : 'No PIN set'}
+                      </span>
+                    </span>
+                    {profile.pin_enabled && <Icon name="lock" className="h-4 w-4 text-ink-400" />}
+                    <Icon
+                      name="arrow"
+                      className="h-4 w-4 text-ink-300 transition group-hover:text-mint-600"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
-        <Disclaimer className="mt-8" />
+
+        <Link to="/new-profiles" className="btn-ghost mt-6 w-full text-sm">
+          <Icon name="plus" className="h-4 w-4" />
+          Add new profiles
+        </Link>
+        <Disclaimer className="mt-6" />
       </div>
     </div>
   )
@@ -147,7 +167,16 @@ export function UnlockScreen() {
             Continue as {partner.display_name} instead
           </button>
         )}
-        <p className="mt-6 text-xs leading-relaxed text-ink-400">
+        <div className="mt-6 border-t border-mint-100 pt-4">
+          <Link to="/new-profiles" className="btn-ghost w-full text-sm">
+            <Icon name="plus" className="h-4 w-4" />
+            Add new profiles
+          </Link>
+          <p className="mt-2 text-xs leading-relaxed text-ink-400">
+            Someone else using this device gets their own space, PIN and private notes.
+          </p>
+        </div>
+        <p className="mt-4 text-xs leading-relaxed text-ink-400">
           A PIN is a convenience lock, not strong security. Anyone with full access to this device
           could bypass it.
         </p>

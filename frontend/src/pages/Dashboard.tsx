@@ -76,7 +76,7 @@ export function Dashboard() {
         }
       />
 
-      <div className="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section className="relative overflow-hidden rounded-4xl bg-mint-700 p-7 text-white shadow-lift sm:p-8">
           <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-mint-500/40 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-mint-300/30 blur-2xl" />

@@ -1,4 +1,5 @@
-export type Language = 'en' | 'ar' | 'ar-EG' | 'ar-SA'
+// Any code from the shared catalogue in lib/languages.ts.
+export type Language = string
 
 export interface Profile {
   id: number
@@ -13,6 +14,10 @@ export interface Profile {
 export interface Couple {
   id: number
   name: string
+}
+
+export interface Space extends Couple {
+  profiles: Profile[]
 }
 
 export interface Room {

@@ -8,20 +8,30 @@ review.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StrictBool, field_validator
 
-SUPPORTED_LANGUAGES = {"en", "ar", "ar-EG", "ar-SA"}
-Language = Literal["en", "ar", "ar-EG", "ar-SA"]
+from .languages import DEFAULT_LANGUAGE, LANGUAGE_CODES
+
+SUPPORTED_LANGUAGES = LANGUAGE_CODES
+
+
+def _known_language(value: str) -> str:
+    if value not in LANGUAGE_CODES:
+        raise ValueError("Unsupported language")
+    return value
+
+
+Language = Annotated[str, AfterValidator(_known_language)]
 
 
 class BootstrapRequest(BaseModel):
     couple_name: str = Field(min_length=1, max_length=120)
     partner_a_name: str = Field(min_length=1, max_length=80)
     partner_b_name: str = Field(min_length=1, max_length=80)
-    partner_a_language: Language = "en"
-    partner_b_language: Language = "en"
+    partner_a_language: Language = DEFAULT_LANGUAGE
+    partner_b_language: Language = DEFAULT_LANGUAGE
 
 
 class ProfileUpdate(BaseModel):

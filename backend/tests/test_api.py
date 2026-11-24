@@ -106,6 +106,61 @@ def test_new_space_starts_with_no_rooms(client):
     assert client.get("/api/rooms", headers=sam).json()["rooms"] == []
 
 
+def test_device_can_hold_several_spaces(client, couple):
+    second = client.post(
+        "/api/spaces",
+        json={
+            "couple_name": "Nadia & Tarek",
+            "partner_a_name": "Nadia",
+            "partner_b_name": "Tarek",
+            "partner_a_language": "fr",
+        },
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    nadia = {"Authorization": f"Bearer {body['tokens'][str(body['profiles'][0]['id'])]}"}
+
+    status = client.get("/api/bootstrap/status").json()
+    assert [space["name"] for space in status["spaces"]] == ["Aya & Bassem", "Nadia & Tarek"]
+    assert status["couple"]["name"] == "Aya & Bassem"
+
+    # The new space is empty and the first one is untouched.
+    assert client.get("/api/rooms", headers=nadia).json()["rooms"] == []
+    first_rooms = client.get("/api/rooms", headers=couple["headers"]["Aya"]).json()["rooms"]
+    assert len(first_rooms) == len(couple["rooms"])
+
+    me = client.get("/api/me", headers=nadia).json()
+    assert me["profile"]["language"] == "fr"
+    assert me["partner"]["display_name"] == "Tarek"
+
+
+def test_languages_beyond_the_arabic_set_are_accepted(client):
+    created = client.post(
+        "/api/bootstrap",
+        json={
+            "couple_name": "Mei & Jon",
+            "partner_a_name": "Mei",
+            "partner_b_name": "Jon",
+            "partner_a_language": "zh",
+            "partner_b_language": "es",
+        },
+    )
+    assert created.status_code == 201, created.text
+    languages = [profile["language"] for profile in created.json()["profiles"]]
+    assert languages == ["zh", "es"]
+
+    rejected = client.post(
+        "/api/spaces",
+        json={
+            "couple_name": "X & Y",
+            "partner_a_name": "X",
+            "partner_b_name": "Y",
+            "partner_a_language": "klingon",
+        },
+    )
+    assert rejected.status_code == 422
+
+
 def test_room_title_and_description_are_free_text(client, couple):
     created = client.post(
         "/api/rooms",
@@ -425,7 +480,9 @@ def test_language_preference_is_per_profile(client, couple):
     client.patch("/api/profiles/2", headers=bassem, json={"language": "ar-SA"})
     assert client.get("/api/me", headers=aya).json()["profile"]["language"] == "ar-EG"
     assert client.get("/api/me", headers=bassem).json()["profile"]["language"] == "ar-SA"
-    invalid = client.patch("/api/profiles/1", headers=aya, json={"language": "fr"})
+    client.patch("/api/profiles/1", headers=aya, json={"language": "fr"})
+    assert client.get("/api/me", headers=aya).json()["profile"]["language"] == "fr"
+    invalid = client.patch("/api/profiles/1", headers=aya, json={"language": "not-a-language"})
     assert invalid.status_code == 422
 
 

@@ -150,7 +150,7 @@ export function RoomDetail() {
         {error && <p className="border-t border-red-100 bg-red-50 px-6 py-3 text-sm text-red-700">{error}</p>}
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-6">
           <section className="card p-6">
             <div className="mb-4 flex items-center justify-between">

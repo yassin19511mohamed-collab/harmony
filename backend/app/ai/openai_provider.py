@@ -13,17 +13,11 @@ import logging
 
 import httpx
 
+from ..languages import LANGUAGE_NAMES
 from ..topics import topic_label
 from .base import AIProvider, QuestionContext, ReportContext
 
 logger = logging.getLogger(__name__)
-
-LANGUAGE_NAMES = {
-    "en": "English",
-    "ar": "Modern Standard Arabic",
-    "ar-EG": "Egyptian Arabic",
-    "ar-SA": "Saudi Arabic",
-}
 
 SYSTEM_PROMPT = """You are Harmony, a calm, neutral relationship-support assistant for adult couples.
 You are not a therapist and never diagnose, treat, or replace professional counselling.

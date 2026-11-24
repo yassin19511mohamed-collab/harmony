@@ -9,6 +9,7 @@
   }
   body {
     @apply bg-sand text-ink-900 font-sans antialiased;
+    overflow-wrap: break-word;
   }
   h1,
   h2,

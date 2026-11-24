@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { api, authStore } from '../lib/api'
 import { privateAuth } from '../lib/privateAuth'
-import type { Couple, Health, Language, Profile } from '../lib/types'
+import type { Couple, Health, Language, Profile, Space } from '../lib/types'
 
 interface BootstrapPayload {
   couple_name: string
@@ -22,7 +22,8 @@ interface BootstrapPayload {
 interface AppValue {
   ready: boolean
   initialized: boolean
-  couple: Couple | null
+  couple: Space | null
+  spaces: Space[]
   profiles: Profile[]
   activeProfile: Profile | null
   partner: Profile | null
@@ -34,6 +35,7 @@ interface AppValue {
   refreshStatus: () => Promise<void>
   refreshProfiles: () => Promise<void>
   bootstrap: (payload: BootstrapPayload) => Promise<void>
+  createSpace: (payload: BootstrapPayload) => Promise<void>
   switchProfile: (id: number) => void
   unlock: (id: number, pin: string) => Promise<{ pinRequired: boolean }>
   setPin: (id: number, pin: string) => Promise<void>
@@ -44,10 +46,17 @@ interface AppValue {
 
 const AppContext = createContext<AppValue | null>(null)
 
+// Older servers answered with a single couple; keep the door working either way.
+function legacySpaces(status: StatusResponse): Space[] {
+  if (!status.couple) return []
+  return [{ ...status.couple, profiles: status.profiles }]
+}
+
 interface StatusResponse {
   initialized: boolean
   couple: Couple | null
   profiles: Profile[]
+  spaces?: Space[]
 }
 
 interface UnlockResponse {
@@ -60,8 +69,7 @@ interface UnlockResponse {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [initialized, setInitialized] = useState(false)
-  const [couple, setCouple] = useState<Couple | null>(null)
-  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [spaces, setSpaces] = useState<Space[]>([])
   const [activeId, setActiveId] = useState<number | null>(() => authStore.activeId())
   const [tokenMap, setTokenMap] = useState(() => authStore.tokens())
   // privateAuth is the source of truth; the revision only forces a re-render.
@@ -73,13 +81,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       api<StatusResponse>('/bootstrap/status'),
       api<Health>('/health').catch(() => null),
     ])
+    const nextSpaces = status.spaces ?? legacySpaces(status)
     setInitialized(status.initialized)
-    setCouple(status.couple)
-    setProfiles(status.profiles)
+    setSpaces(nextSpaces)
     setHealth(healthInfo)
     if (status.initialized) {
       const stored = authStore.activeId()
-      const candidate = status.profiles.find((profile) => profile.id === stored) ?? status.profiles[0]
+      const everyone = nextSpaces.flatMap((space) => space.profiles)
+      const candidate = everyone.find((profile) => profile.id === stored) ?? everyone[0]
       setActiveId(candidate ? candidate.id : null)
       if (candidate) authStore.setActive(candidate.id)
     }
@@ -119,9 +128,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const activeProfile = useMemo(
-    () => profiles.find((profile) => profile.id === activeId) ?? null,
-    [profiles, activeId],
+    () =>
+      spaces.flatMap((space) => space.profiles).find((profile) => profile.id === activeId) ?? null,
+    [spaces, activeId],
   )
+  // The active profile decides which space is in view, so switching to a
+  // profile that belongs to another couple can never mix their rooms.
+  const couple = useMemo(
+    () => spaces.find((space) => space.id === activeProfile?.couple_id) ?? null,
+    [spaces, activeProfile],
+  )
+  const profiles = useMemo(() => couple?.profiles ?? [], [couple])
   const partner = useMemo(
     () => profiles.find((profile) => profile.id !== activeId) ?? null,
     [profiles, activeId],
@@ -138,33 +155,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshProfiles = useCallback(async () => {
     const status = await api<StatusResponse>('/bootstrap/status')
-    setProfiles(status.profiles)
-    setCouple(status.couple)
+    setSpaces(status.spaces ?? legacySpaces(status))
     setInitialized(status.initialized)
   }, [])
 
-  const bootstrap = useCallback(async (payload: BootstrapPayload) => {
-    const response = await api<{
-      couple: Couple
-      profiles: Profile[]
-      tokens: Record<string, string>
-    }>('/bootstrap', { method: 'POST', body: payload })
-    Object.entries(response.tokens).forEach(([profileId, value]) => {
-      authStore.setToken(Number(profileId), { token: value })
-    })
-    const firstProfile = response.profiles[0]
-    if (firstProfile) {
-      authStore.setActive(firstProfile.id)
-      setActiveId(firstProfile.id)
-    }
-    setTokenMap(authStore.tokens())
-    setCouple(response.couple)
-    setProfiles(response.profiles)
-    setInitialized(true)
-  }, [])
+  const openSpace = useCallback(
+    async (path: string, payload: BootstrapPayload) => {
+      const response = await api<{
+        couple: Couple
+        profiles: Profile[]
+        tokens: Record<string, string>
+      }>(path, { method: 'POST', body: payload })
+      Object.entries(response.tokens).forEach(([profileId, value]) => {
+        authStore.setToken(Number(profileId), { token: value })
+      })
+      const firstProfile = response.profiles[0]
+      if (firstProfile) {
+        authStore.setActive(firstProfile.id)
+        setActiveId(firstProfile.id)
+      }
+      setTokenMap(authStore.tokens())
+      setInitialized(true)
+      await refreshStatus()
+    },
+    [refreshStatus],
+  )
+
+  const bootstrap = useCallback(
+    async (payload: BootstrapPayload) => openSpace('/bootstrap', payload),
+    [openSpace],
+  )
+
+  // Another couple on the same device: separate rooms, reports and tokens.
+  const createSpace = useCallback(
+    async (payload: BootstrapPayload) => openSpace('/spaces', payload),
+    [openSpace],
+  )
 
   const applyProfileUpdate = useCallback((profile: Profile) => {
-    setProfiles((current) => current.map((item) => (item.id === profile.id ? profile : item)))
+    setSpaces((current) =>
+      current.map((space) => ({
+        ...space,
+        profiles: space.profiles.map((item) => (item.id === profile.id ? profile : item)),
+      })),
+    )
   }, [])
 
   const switchProfile = useCallback((id: number) => {
@@ -239,6 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ready,
     initialized,
     couple,
+    spaces,
     profiles,
     activeProfile,
     partner,
@@ -250,6 +285,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshStatus,
     refreshProfiles,
     bootstrap,
+    createSpace,
     switchProfile,
     unlock,
     setPin,

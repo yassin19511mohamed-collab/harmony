@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AppProvider, useApp } from './context/AppContext'
 import { Layout } from './components/Layout'
 import { Icon, Spinner } from './components/ui'
@@ -29,8 +29,10 @@ function Splash() {
 
 function Shell() {
   const { ready, initialized, activeProfile, needsUnlock } = useApp()
+  const location = useLocation()
   if (!ready) return <Splash />
   if (!initialized) return <Setup />
+  if (location.pathname === '/new-profiles') return <Setup mode="add" />
   if (!activeProfile) return <ProfileGate />
   if (needsUnlock) return <UnlockScreen />
 

@@ -144,15 +144,15 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-mint-100 bg-white/85 px-4 py-3 backdrop-blur lg:hidden">
         <Brand />
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {partner && (
             <button
               type="button"
               onClick={() => switchProfile(partner.id)}
               className="flex items-center gap-1.5 rounded-full border border-mint-200 px-3 py-1.5 text-xs font-semibold text-ink-600"
             >
-              <Icon name="users" className="h-3.5 w-3.5 text-mint-600" />
-              {partner.display_name}
+              <Icon name="users" className="h-3.5 w-3.5 shrink-0 text-mint-600" />
+              <span className="max-w-[7rem] truncate">{partner.display_name}</span>
             </button>
           )}
           <button
@@ -166,9 +166,11 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 lg:pb-12 lg:pl-[288px] lg:pr-8 lg:pt-10">
-        {children}
-      </main>
+      <div className="lg:pl-[264px]">
+        <main className="mx-auto w-full max-w-[1600px] px-4 pb-28 pt-6 sm:px-6 lg:pb-14 lg:pt-10 lg:pr-8 2xl:px-12">
+          {children}
+        </main>
+      </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-mint-100 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         <div className="flex items-center justify-around">

@@ -108,7 +108,7 @@ export function Settings() {
         description="Each profile has its own language, PIN and private notes. Your partner never sees your private topics."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-6">
           <section className="card p-6">
             <h2 className="section-title">Profile</h2>
@@ -138,7 +138,7 @@ export function Settings() {
                 >
                   {LANGUAGES.map((item) => (
                     <option key={item.value} value={item.value}>
-                      {item.label}
+                      {item.native} — {item.label}
                     </option>
                   ))}
                 </select>

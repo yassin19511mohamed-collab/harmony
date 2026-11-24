@@ -113,6 +113,29 @@ Primary navigation is dashboard, rooms, reports, memories and settings. Onboardi
 reached from the dashboard prompt and the "Your topics" row in Settings rather than from
 the sidebar.
 
+## Languages come from one catalogue
+
+`backend/app/languages.py` and `frontend/src/lib/languages.ts` hold the same list (ISO
+639-1 codes plus `ar-EG` and `ar-SA`) with English and native names. They are generated
+from CLDR, not typed by hand; regenerate both together if the list must change, and keep
+them in step. `schemas.Language` validates against the catalogue, so an unknown code is a
+422. The AI layer turns a code into the English language name for the provider.
+
+## A device can hold more than one space
+
+`POST /spaces` adds another couple to the device and leaves existing spaces alone;
+`POST /bootstrap` still refuses when a space already exists. `GET /bootstrap/status`
+returns `spaces: [{id, name, profiles}]` (plus the first space as `couple`/`profiles` for
+older callers), and the app picks the space from the active profile's `couple_id`, so
+tokens, rooms and reports never mix. The door shows every space with an "Add new profiles"
+link under the PIN form.
+
+## Layout is fluid
+
+The sidebar appears at `lg` (264px) and the bottom navigation below it. `main` centres
+content in the remaining width with a 1600px cap and `2xl` padding, so wide windows fill
+without stretching cards. Grid tracks that must shrink use `minmax(0, …)`.
+
 ## Conventions
 
 - Backend line length 100 (ruff config in `pyproject.toml`), Python 3.11+.

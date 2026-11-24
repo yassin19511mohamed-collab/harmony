@@ -135,7 +135,7 @@ export function Memories() {
         description="Private notes are yours alone. A shared memory is visible to both of you, but it only reaches your reports and sessions once you both approve it."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="space-y-4">
           <form onSubmit={create} className="card p-5">
             <h2 className="section-title">Save something</h2>
