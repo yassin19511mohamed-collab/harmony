@@ -59,6 +59,12 @@
   `services/reports.py::scrub_session_reports`, so the stored row is rewritten too.
 - AI providers implement `build_questions` / `build_report` in `app/ai/base.py`. Provider
   failures must fall back to the heuristic, never break a session.
+- Finished sessions are read-only. `services/sessions.py::review_payload` (served by
+  `GET /rooms/{room_id}/sessions/{session_id}/review`) is the only place a completed
+  session's answers are read back, and it applies the same consent gate: the viewer always
+  reads their own answers, the partner's wording only while both consent flags stand,
+  otherwise `answer_withheld` / withheld reflections. Question text is joint material and
+  stays visible. Active sessions return 409 so resume keeps going through the session flow.
 - New room-scoped data needs a `room_id` filter and cascade cleanup; room isolation is a
   tested invariant.
 
