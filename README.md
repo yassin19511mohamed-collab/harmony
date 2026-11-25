@@ -335,6 +335,11 @@ frontend/
 - Onboarding safety screening (the check-in currently runs before each session).
 - PDF export, voice sessions, iOS, and the research/reference system.
 - Streaming responses and provider-side cost controls.
+- Encryption at rest. The database file or Postgres volume is protected by the host, not
+  by Harmony; field-level encryption for private notes is a deliberate later step.
+- Moving the ordinary profile token out of `localStorage`. The strict CSP removes the
+  usual way a script gets in, but a token in `localStorage` is still readable by any
+  script that does. Doing it properly means HttpOnly cookies plus CSRF protection.
 
 ## Tests
 
