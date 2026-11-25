@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..config import get_settings
 from ..db import get_db
 from ..deps import (
+    client_address,
     get_couple,
     get_current_profile,
     get_visitor_key,
@@ -24,7 +25,15 @@ from ..models import (
     Session,
     utcnow,
 )
-from ..rate_limit import UNLOCK_FAILED, too_many_attempts, unlock_guards, unlock_limiter
+from ..rate_limit import (
+    UNLOCK_FAILED,
+    LockoutPolicy,
+    space_guard,
+    space_limiter,
+    too_many_attempts,
+    unlock_guards,
+    unlock_limiter,
+)
 from ..schemas import (
     BootstrapRequest,
     PinSetupRequest,
@@ -97,6 +106,33 @@ def bootstrap_status(
     }
 
 
+def _spend_space_budget(request: Request) -> None:
+    """Throttle unauthenticated space creation.
+
+    ``POST /bootstrap`` and ``POST /spaces`` need no token, so without a budget
+    one client could fill the database. The budget is per address, not per
+    cookie: a visitor can mint new cookies at will.
+    """
+    settings = get_settings()
+    policy = LockoutPolicy(
+        max_failures=settings.space_max_per_window,
+        base_lockout_seconds=settings.space_window_seconds / 4,
+        max_lockout_seconds=settings.space_window_seconds,
+        window_seconds=settings.space_window_seconds,
+    )
+    guard = space_guard(client_address(request), settings.secret_key, policy)
+    if guard is None:
+        return
+    retry_after = space_limiter.begin((guard,))
+    if retry_after:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            too_many_attempts(retry_after),
+            headers={"Retry-After": str(retry_after)},
+        )
+    space_limiter.failed((guard,))
+
+
 def _create_space(db: DbSession, payload: BootstrapRequest, visitor: str) -> dict:
     couple = Couple(name=payload.couple_name.strip(), visitor_key=visitor)
     db.add(couple)
@@ -133,22 +169,26 @@ def _create_space(db: DbSession, payload: BootstrapRequest, visitor: str) -> dic
 @router.post("/bootstrap", response_model=dict, status_code=status.HTTP_201_CREATED)
 def bootstrap(
     payload: BootstrapRequest,
+    request: Request,
     visitor: str = Depends(get_visitor_key),
     db: DbSession = Depends(get_db),
 ):
     existing = db.query(Couple).filter(Couple.visitor_key == visitor).first()
     if existing is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Harmony is already set up in this browser")
+    _spend_space_budget(request)
     return _create_space(db, payload, visitor)
 
 
 @router.post("/spaces", response_model=dict, status_code=status.HTTP_201_CREATED)
 def create_space(
     payload: BootstrapRequest,
+    request: Request,
     visitor: str = Depends(get_visitor_key),
     db: DbSession = Depends(get_db),
 ):
     """Add another couple to this browser without touching the existing one."""
+    _spend_space_budget(request)
     return _create_space(db, payload, visitor)
 
 
@@ -204,7 +244,7 @@ def unlock(
     settings = get_settings()
     guards = unlock_guards(
         profile_id,
-        request.client.host if request.client else None,
+        client_address(request),
         settings.secret_key,
         settings.unlock_profile_policy,
         settings.unlock_ip_policy,
@@ -283,7 +323,7 @@ def set_initial_pin(
     settings = get_settings()
     guards = unlock_guards(
         profile.id,
-        request.client.host if request.client else None,
+        client_address(request),
         settings.secret_key,
         settings.unlock_profile_policy,
         settings.unlock_ip_policy,

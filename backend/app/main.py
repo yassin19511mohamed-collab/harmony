@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import secrets
 import uuid
 from contextlib import asynccontextmanager
@@ -41,11 +42,23 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+def docs_urls(settings) -> dict:
+    """The interactive docs describe every route and schema.
+
+    They are a development aid, so a public deployment switches them off.
+    """
+    if settings.is_production:
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
+
 app = FastAPI(
     title="Harmony API",
     version="0.1.0",
     description="Relationship-support platform API. Not a medical device or therapy service.",
     lifespan=lifespan,
+    **docs_urls(get_settings()),
 )
 
 settings = get_settings()
@@ -97,12 +110,49 @@ async def visitor_identity(request: Request, call_next):
     return response
 
 
+# The app loads nothing from another origin: fonts and assets are served by this
+# process. 'unsafe-inline' is limited to styles, which React's style attributes
+# need; scripts are same-origin files only.
+# Python's mimetypes table predates woff2 on some systems; without this the
+# fonts ship as application/octet-stream.
+mimetypes.add_type("font/woff2", ".woff2")
+
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "media-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+PERMISSIONS_POLICY = (
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), "
+    "payment=(), usb=(), interest-cohort=()"
+)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+    response.headers["Permissions-Policy"] = PERMISSIONS_POLICY
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    if request.url.path == "/api" or request.url.path.startswith("/api/"):
+        # Personal content must not sit in a shared browser cache or a proxy.
+        response.headers["Cache-Control"] = "no-store"
+    if get_settings().is_production:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 

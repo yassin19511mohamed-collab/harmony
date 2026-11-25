@@ -24,6 +24,9 @@ STRONG_KEY = "Q" * 48
 
 def _settings(**overrides) -> Settings:
     # _env_file=None keeps a developer's local .env out of these assertions.
+    # Production also refuses the localhost CORS defaults, so tests that do not
+    # care about CORS state the same-origin deployment explicitly.
+    overrides.setdefault("cors_origins", "")
     return Settings(_env_file=None, **overrides)
 
 
@@ -88,6 +91,7 @@ def test_development_and_tests_keep_the_convenient_default(env, monkeypatch):
 def test_settings_cache_can_be_cleared_after_env_changes(monkeypatch):
     monkeypatch.setenv("HARMONY_ENV", "production")
     monkeypatch.setenv("HARMONY_SECRET_KEY", STRONG_KEY)
+    monkeypatch.setenv("HARMONY_CORS_ORIGINS", "")
     get_settings.cache_clear()
     try:
         assert get_settings().is_production is True
@@ -122,6 +126,7 @@ def test_production_error_response_is_generic(client, couple, monkeypatch):
     _raise_from_rooms(monkeypatch, "sqlite3.OperationalError: /secret/path/harmony.db")
     monkeypatch.setenv("HARMONY_ENV", "production")
     monkeypatch.setenv("HARMONY_SECRET_KEY", STRONG_KEY)
+    monkeypatch.setenv("HARMONY_CORS_ORIGINS", "")
     get_settings.cache_clear()
 
     with TestClient(app, raise_server_exceptions=False) as prod_client:
@@ -155,6 +160,7 @@ def test_production_settings_refuse_to_start_with_a_placeholder_key(monkeypatch)
 
     monkeypatch.setenv("HARMONY_ENV", "production")
     monkeypatch.setenv("HARMONY_SECRET_KEY", DEV_SECRET_KEY)
+    monkeypatch.setenv("HARMONY_CORS_ORIGINS", "")
     get_settings.cache_clear()
     try:
         with pytest.raises(ValidationError):

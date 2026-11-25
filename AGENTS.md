@@ -144,6 +144,27 @@ browser on the same phone starts a new one. Rows created before this existed hav
 `visitor_key` and are invisible — re-create them if you need them. `db.init_db` adds the
 column with `ALTER TABLE` because `create_all` only creates missing tables.
 
+## The browser loads nothing from another origin
+
+`CONTENT_SECURITY_POLICY` in `app/main.py` is `default-src 'self'`; `'unsafe-inline'` is
+allowed for styles only because React sets style attributes. Do not add a CDN link, an
+external font, or an analytics snippet — either self-host it (fonts live in
+`frontend/public/fonts` and are declared in `frontend/src/fonts.css`) or the policy has
+to be weakened, which needs a reason in the PR.
+
+Every `/api/*` response is `Cache-Control: no-store`; static files keep their own
+caching. Production adds HSTS and switches off `/docs`, `/openapi.json` and the uvicorn
+server header.
+
+## Rate limits are per address, and the address is not trusted by default
+
+`HARMONY_TRUSTED_PROXY_HOPS` decides whether `X-Forwarded-For` is read at all:
+`deps.client_address` takes the entry that many places from the right. With the default
+of 0 a client cannot reset its own budget by inventing an address. Unauthenticated space
+creation is capped with `space_limiter`; PIN unlock uses `unlock_limiter`. Both are
+in-process, so they reset on restart and multiply by worker count — a shared store is the
+follow-up when that matters.
+
 ## Deploying
 
 `Dockerfile` builds `frontend/dist` and serves it from the API container; `render.yaml` is

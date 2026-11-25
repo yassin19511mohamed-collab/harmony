@@ -38,6 +38,23 @@ def _profile_from_token(
     return profile, payload
 
 
+def client_address(request: Request) -> str | None:
+    """The caller's address, honouring X-Forwarded-For only when configured.
+
+    ``HARMONY_TRUSTED_PROXY_HOPS`` says how many proxies of our own sit in
+    front, and the entry that many places from the right is the one they added.
+    With the default of 0 the header is ignored, because a client can send any
+    value it likes and would otherwise reset its own rate-limit budget.
+    """
+    hops = get_settings().trusted_proxy_hops
+    if hops > 0:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if len(parts) >= hops:
+            return parts[-hops]
+    return request.client.host if request.client else None
+
+
 def get_visitor_key(request: Request) -> str:
     """The browser identity set by the visitor middleware."""
     key = getattr(request.state, "visitor_key", None)

@@ -158,7 +158,10 @@ can copy to `backend/.env`):
 | `HARMONY_ENV`              | `development`                  | One of `development`, `dev`, `test`, `testing`, `production`, `prod`; anything else is refused |
 | `HARMONY_SECRET_KEY`       | dev placeholder                | Signs profile tokens; in production it must be ≥32 characters and not a placeholder |
 | `HARMONY_DATABASE_URL`     | `sqlite:///./data/harmony.db`  | Any SQLAlchemy URL; `postgres://` and `postgresql://` are rewritten to the `psycopg` driver |
-| `HARMONY_CORS_ORIGINS`     | `http://localhost:5173,...`    | Comma-separated                                    |
+| `HARMONY_CORS_ORIGINS`     | `http://localhost:5173,...`    | Comma-separated; production refuses the localhost defaults |
+| `HARMONY_TRUSTED_PROXY_HOPS`| `0`                           | Proxies of your own in front of the app; `0` ignores `X-Forwarded-For` |
+| `HARMONY_SPACE_MAX_PER_WINDOW`| `10`                        | Spaces one address may create per window           |
+| `HARMONY_SPACE_WINDOW_SECONDS`| `3600`                      |                                                    |
 | `HARMONY_TOKEN_TTL_MINUTES`| `480`                          | Profile token lifetime                             |
 | `HARMONY_AI_PROVIDER`      | `heuristic`                    | `heuristic` or `openai`                            |
 | `HARMONY_AI_API_KEY`       | –                              | Required only for `openai`                         |
@@ -179,7 +182,8 @@ publicly known signing key.
 | `HARMONY_ENV` | yes | `production` or `prod`. Unknown values are rejected. |
 | `HARMONY_SECRET_KEY` | yes | ≥32 characters, not the development placeholder. Generate with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. |
 | `HARMONY_DATABASE_URL` | recommended | Point at PostgreSQL rather than the local SQLite file. |
-| `HARMONY_CORS_ORIGINS` | yes | Only the origins that actually serve the app. |
+| `HARMONY_CORS_ORIGINS` | yes | Only the origins that actually serve the app. Empty is correct when this container serves the frontend too; the localhost defaults are refused. |
+| `HARMONY_TRUSTED_PROXY_HOPS` | yes behind a proxy | `1` on Render/Fly/Railway so rate limits see the real address instead of the proxy's. |
 | `HARMONY_AI_API_KEY` | only for `HARMONY_AI_PROVIDER=openai` | Never sent to the browser. |
 
 In production, unhandled errors return `{"detail": "Internal server error", "request_id": ...}`
@@ -350,6 +354,44 @@ deletion, heuristic-provider fallback when a provider fails, and the frontend hi
 fallback (client routes return the app shell, `/api/...` keeps its JSON responses).
 
 ## Security notes
+
+### What the server sends
+
+Every response carries `Content-Security-Policy: default-src 'self'` (no third-party
+scripts, styles, fonts or connections), `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY` plus `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`,
+`Permissions-Policy` denying camera, microphone, geolocation and the rest,
+`Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`. Every
+`/api/*` response is `Cache-Control: no-store`, so personal content does not sit in a
+shared browser cache or a proxy. Production adds `Strict-Transport-Security` for a year.
+
+Fonts used to come from Google. They are now self-hosted in `frontend/public/fonts`
+(SIL Open Font License), so a visitor's IP is never sent to a third party and the policy
+can stay at `'self'`. Only the latin and latin-ext subsets ship; Arabic and other scripts
+fall back to the system faces listed in `tailwind.config.js`.
+
+In production the interactive API docs (`/docs`, `/openapi.json`) are switched off, and
+the container starts uvicorn with `--no-server-header`.
+
+### Abuse limits
+
+- PIN unlock: per profile and per address, with progressive lockouts (see
+  `app/rate_limit.py`). A wrong PIN and an unknown profile answer identically, and an
+  unknown profile still burns a PBKDF2 round so timing does not reveal existence.
+- Space creation: `POST /bootstrap` and `POST /spaces` need no token, so they are capped
+  per client address (`HARMONY_SPACE_MAX_PER_WINDOW` per hour by default).
+- `X-Forwarded-For` is ignored unless `HARMONY_TRUSTED_PROXY_HOPS` says how many of your
+  own proxies sit in front; otherwise a client could reset its own budget by inventing
+  addresses.
+
+### Dependencies
+
+`pip-audit` is clean for the backend. `npm audit` reports one moderate advisory in
+`react-router-dom` (`GHSA-337j-9hxr-rhxg`) whose fix is a v7 major upgrade. It affects
+server-side rendering hydration, which this app does not use — it is a client-only Vite
+SPA — so the upgrade was left for a dedicated change rather than a rushed one.
+
+### Standing rules
 
 - Keep `.env` out of version control; only `.env.example` is committed.
 - PINs are hashed with PBKDF2-SHA256 (210k iterations) and compared in constant time.

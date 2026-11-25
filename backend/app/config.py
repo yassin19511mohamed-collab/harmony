@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     unlock_max_lockout_seconds: float = 900.0
     unlock_window_seconds: float = 900.0
 
+    # Space creation throttle: unauthenticated endpoint, so an address may only
+    # make this many spaces per window before it is locked out for a while.
+    space_max_per_window: int = 10
+    space_window_seconds: float = 3600.0
+
+    # Number of trusted proxy hops in front of the app. 0 means
+    # X-Forwarded-For is ignored and the socket address is used, because an
+    # untrusted client can send that header itself.
+    trusted_proxy_hops: int = 0
+
     ai_provider: str = "heuristic"
     ai_base_url: str = "https://api.openai.com/v1"
     ai_model: str = "gpt-4o-mini"
@@ -80,6 +90,35 @@ class Settings(BaseSettings):
                 f"{', '.join(sorted(KNOWN_ENVIRONMENTS))}."
             )
         return normalized
+
+    @field_validator("trusted_proxy_hops")
+    @classmethod
+    def _validate_hops(cls, value: int) -> int:
+        if not 0 <= value <= 8:
+            raise ValueError("HARMONY_TRUSTED_PROXY_HOPS must be between 0 and 8")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_cors_in_production(self) -> Settings:
+        """Refuse the localhost defaults in production.
+
+        Shipping them would let any page served from a visitor's own machine
+        call the API with credentials. A deployment must say which origins it
+        actually serves.
+        """
+        if self.is_production:
+            local = [
+                origin
+                for origin in self.cors_origin_list
+                if "localhost" in origin or "127.0.0.1" in origin
+            ]
+            if local:
+                raise ValueError(
+                    "HARMONY_CORS_ORIGINS still contains local origins "
+                    f"({', '.join(local)}). Set it to the real site origin, or to "
+                    "an empty value when the frontend is served by this same app."
+                )
+        return self
 
     @model_validator(mode="after")
     def _validate_secret_key(self) -> Settings:

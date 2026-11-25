@@ -25,7 +25,17 @@ export default {
         sand: '#fbfaf7',
       },
       fontFamily: {
-        sans: ['"Inter var"', 'Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        sans: [
+          '"Inter var"',
+          'Inter',
+          'system-ui',
+          '-apple-system',
+          '"Segoe UI"',
+          '"Noto Sans Arabic"',
+          '"Geeza Pro"',
+          '"Segoe UI Historic"',
+          'sans-serif',
+        ],
         display: ['"Fraunces"', 'Georgia', 'serif'],
       },
       boxShadow: {

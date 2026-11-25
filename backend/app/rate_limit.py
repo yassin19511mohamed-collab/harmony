@@ -88,15 +88,27 @@ class _KeyState:
     window: float = 0.0
 
 
+def _address_key(prefix: str, client_host: str, secret: str) -> str:
+    """Key an address by a truncated HMAC so the store never holds a readable IP."""
+    digest = hmac.new(secret.encode(), client_host.encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{prefix}:{digest}"
+
+
 def unlock_guards(
     profile_id: int, client_host: str | None, secret: str, profile_policy, ip_policy
 ) -> tuple[Guard, ...]:
     """Counters for one unlock attempt: the profile and the caller's address."""
     guards = [Guard(f"profile:{profile_id}", profile_policy, clear_on_success=True)]
     if client_host:
-        digest = hmac.new(secret.encode(), client_host.encode(), hashlib.sha256).hexdigest()[:32]
-        guards.append(Guard(f"ip:{digest}", ip_policy))
+        guards.append(Guard(_address_key("ip", client_host, secret), ip_policy))
     return tuple(guards)
+
+
+def space_guard(client_host: str | None, secret: str, policy: LockoutPolicy) -> Guard | None:
+    """Budget for creating spaces, which needs no token at all."""
+    if not client_host:
+        return None
+    return Guard(_address_key("spaces", client_host, secret), policy)
 
 
 class UnlockLimiter:
@@ -218,3 +230,4 @@ class UnlockLimiter:
 
 
 unlock_limiter = UnlockLimiter()
+space_limiter = UnlockLimiter()
