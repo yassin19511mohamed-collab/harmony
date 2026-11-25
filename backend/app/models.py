@@ -45,6 +45,9 @@ class Couple(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    # Opaque browser identity: a space belongs to the visitor who made it, so
+    # two people opening the same link never share a database view.
+    visitor_key: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
 
     profiles: Mapped[list["Profile"]] = relationship(
         back_populates="couple", cascade="all, delete-orphan", order_by="Profile.id"

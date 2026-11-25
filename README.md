@@ -150,13 +150,14 @@ delete that file, start the backend again, and clear the site's local storage in
 
 ## Configuration
 
-All settings are environment variables (see `.env.example`):
+All settings are environment variables (see `.env.example` for a commented template you
+can copy to `backend/.env`):
 
 | Variable                   | Default                        | Notes                                              |
 | -------------------------- | ------------------------------ | -------------------------------------------------- |
 | `HARMONY_ENV`              | `development`                  | One of `development`, `dev`, `test`, `testing`, `production`, `prod`; anything else is refused |
 | `HARMONY_SECRET_KEY`       | dev placeholder                | Signs profile tokens; in production it must be ≥32 characters and not a placeholder |
-| `HARMONY_DATABASE_URL`     | `sqlite:///./data/harmony.db`  | Any SQLAlchemy URL                                 |
+| `HARMONY_DATABASE_URL`     | `sqlite:///./data/harmony.db`  | Any SQLAlchemy URL; `postgres://` and `postgresql://` are rewritten to the `psycopg` driver |
 | `HARMONY_CORS_ORIGINS`     | `http://localhost:5173,...`    | Comma-separated                                    |
 | `HARMONY_TOKEN_TTL_MINUTES`| `480`                          | Profile token lifetime                             |
 | `HARMONY_AI_PROVIDER`      | `heuristic`                    | `heuristic` or `openai`                            |
@@ -184,6 +185,39 @@ publicly known signing key.
 In production, unhandled errors return `{"detail": "Internal server error", "request_id": ...}`
 and the details go to the server log only. Outside production the response keeps the
 exception type and message to make local debugging practical.
+
+### One space per browser
+
+Spaces are scoped to the browser that created them through the `harmony_visitor`
+cookie, so a public link does not show one couple's profiles to everyone who opens it.
+The cookie is an identifier only — profile tokens and PINs still gate private rows. It is
+per browser, not per person: clearing cookies starts a fresh space, and the same couple on
+two devices has two spaces until real accounts arrive.
+
+### Deploy it somewhere
+
+`Dockerfile` builds the frontend and serves it from the same container as the API, so a
+host needs one image and one port. `render.yaml` describes a free Render web service that
+uses it.
+
+```bash
+docker build -t harmony .
+docker run -p 8000:8000 \
+  -e HARMONY_SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(48))") \
+  -e HARMONY_DATABASE_URL=postgresql://user:pass@host:5432/harmony \
+  harmony
+```
+
+Three things to set on any host:
+
+1. `HARMONY_SECRET_KEY` — generated, never the placeholder, or the app refuses to start.
+2. `HARMONY_DATABASE_URL` — a Postgres URL if you want data to survive redeploys. Install
+   the driver with `pip install -e ".[postgres]"` (the image already does).
+3. `HARMONY_AI_PROVIDER` / `HARMONY_AI_API_KEY` — leave `heuristic` for a keyless,
+   English-only demo, or point `HARMONY_AI_BASE_URL` at any OpenAI-compatible provider.
+
+`/api/health` reports `{"status": "ok", "database": "ok", ...}` and is the health check to
+give the host.
 
 ## How privacy is enforced
 

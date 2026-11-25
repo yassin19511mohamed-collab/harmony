@@ -1,0 +1,21 @@
+# Free-tier deployment: one container serves the built frontend and the API.
+# Point HARMONY_DATABASE_URL at a Postgres instance (Supabase or Render) or the
+# container's SQLite file disappears on every deploy.
+services:
+  - type: web
+    name: harmony
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: HARMONY_ENV
+        value: production
+      - key: HARMONY_SECRET_KEY
+        generateValue: true
+      - key: HARMONY_DATABASE_URL
+        sync: false
+      - key: HARMONY_AI_PROVIDER
+        value: heuristic
+      - key: HARMONY_AI_API_KEY
+        sync: false

@@ -24,7 +24,6 @@ from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rate_limit import unlock_limiter  # noqa: E402
 
-
 # Bootstrap no longer creates rooms: a new space starts empty so nothing appears
 # that the couple did not make. Tests that need rooms create these.
 STARTER_ROOMS = [

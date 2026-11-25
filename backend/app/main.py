@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -55,6 +56,45 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+VISITOR_COOKIE = "harmony_visitor"
+VISITOR_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
+
+
+def _looks_like_visitor_key(value: str | None) -> bool:
+    if not value or not 20 <= len(value) <= 128:
+        return False
+    return value.replace("-", "").replace("_", "").isalnum()
+
+
+@app.middleware("http")
+async def visitor_identity(request: Request, call_next):
+    """Give every browser its own identity.
+
+    Harmony began as a shared-device app: one database, one couple. Served on a
+    public address that would hand every visitor the same spaces, so a space is
+    now owned by the browser that created it. The key is opaque and unguessable
+    (32 random bytes); it identifies a space, it does not authorise anything —
+    profile tokens and PINs still gate every private row.
+    """
+    key = request.cookies.get(VISITOR_COOKIE)
+    fresh = not _looks_like_visitor_key(key)
+    if fresh:
+        key = secrets.token_urlsafe(32)
+    request.state.visitor_key = key
+    response = await call_next(request)
+    if fresh:
+        response.set_cookie(
+            VISITOR_COOKIE,
+            key,
+            max_age=VISITOR_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            secure=get_settings().is_production,
+            path="/",
+        )
+    return response
 
 
 @app.middleware("http")

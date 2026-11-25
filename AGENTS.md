@@ -130,6 +130,29 @@ older callers), and the app picks the space from the active profile's `couple_id
 tokens, rooms and reports never mix. The door shows every space with an "Add new profiles"
 link under the PIN form.
 
+## A space belongs to the browser that made it
+
+`Couple.visitor_key` comes from the opaque, HttpOnly `harmony_visitor` cookie issued by
+the `visitor_identity` middleware in `app/main.py`. `GET /bootstrap/status`,
+`POST /bootstrap` and `POST /spaces` filter on it, so two people opening the same public
+URL never see each other's spaces. The cookie is an identifier, not an authorisation:
+profile tokens and PINs still gate every private row, and a visitor cookie alone returns
+401 on `/api/rooms`.
+
+The key is per browser, not per person. Clearing cookies loses the space; a different
+browser on the same phone starts a new one. Rows created before this existed have a NULL
+`visitor_key` and are invisible — re-create them if you need them. `db.init_db` adds the
+column with `ALTER TABLE` because `create_all` only creates missing tables.
+
+## Deploying
+
+`Dockerfile` builds `frontend/dist` and serves it from the API container; `render.yaml` is
+a free Render service using it. Production needs `HARMONY_ENV=production`,
+`HARMONY_SECRET_KEY` (≥32 chars, not the placeholder) and, for durable data,
+`HARMONY_DATABASE_URL` pointing at Postgres (`pip install -e ".[postgres]"`; `postgres://`
+and `postgresql://` URLs are rewritten to the psycopg driver in `db.normalize_url`).
+`/api/health` is the health check. `backend/.env.example` documents every variable.
+
 ## Layout is fluid
 
 The sidebar appears at `lg` (264px) and the bottom navigation below it. `main` centres

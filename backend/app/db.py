@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -20,7 +20,24 @@ class Base(DeclarativeBase):
     pass
 
 
+POSTGRES_SCHEMES = ("postgres://", "postgresql://")
+
+
+def normalize_url(database_url: str) -> str:
+    """Point Postgres URLs at the psycopg driver.
+
+    Hosts hand out ``postgres://`` (Heroku-era) and plain ``postgresql://``
+    URLs; SQLAlchemy needs the driver spelled out, and rewriting the scheme
+    keeps ``HARMONY_DATABASE_URL`` copy-pasteable from any dashboard.
+    """
+    for scheme in POSTGRES_SCHEMES:
+        if database_url.startswith(scheme):
+            return "postgresql+psycopg://" + database_url[len(scheme) :]
+    return database_url
+
+
 def _build_engine(database_url: str):
+    database_url = normalize_url(database_url)
     if database_url.startswith("sqlite"):
         path = database_url.removeprefix("sqlite:///")
         if path and path != ":memory:":
@@ -55,7 +72,27 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+def _add_missing_columns() -> None:
+    """Add columns introduced after a database was created.
+
+    ``create_all`` only creates missing tables, so an existing deployment would
+    otherwise keep a ``couples`` table without ``visitor_key``. SQLite and
+    PostgreSQL both accept ``ALTER TABLE ... ADD COLUMN``.
+    """
+    inspector = inspect(engine)
+    if "couples" not in inspector.get_table_names():
+        return
+    if "visitor_key" in {column["name"] for column in inspector.get_columns("couples")}:
+        return
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE couples ADD COLUMN visitor_key VARCHAR(64)"))
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_couples_visitor_key ON couples (visitor_key)")
+        )
+
+
 def init_db() -> None:
     from . import models  # noqa: F401  (register mappers before create_all)
 
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()

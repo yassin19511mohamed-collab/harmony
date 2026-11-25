@@ -149,8 +149,9 @@ def test_development_error_response_stays_useful(client, couple, monkeypatch):
 
 def test_production_settings_refuse_to_start_with_a_placeholder_key(monkeypatch):
     """The app-level gate, independent of the Settings validator."""
-    import app.main as main_module
     from types import SimpleNamespace
+
+    import app.main as main_module
 
     monkeypatch.setenv("HARMONY_ENV", "production")
     monkeypatch.setenv("HARMONY_SECRET_KEY", DEV_SECRET_KEY)
@@ -172,3 +173,13 @@ def test_production_settings_refuse_to_start_with_a_placeholder_key(monkeypatch)
     with pytest.raises(RuntimeError, match="development value"):
         with TestClient(app):
             pass
+
+
+def test_postgres_urls_are_pointed_at_psycopg():
+    from app.db import normalize_url
+
+    assert normalize_url("postgres://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    assert normalize_url("postgresql://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    # Already-driver-qualified URLs and SQLite paths pass through untouched.
+    assert normalize_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("sqlite:///./data/harmony.db") == "sqlite:///./data/harmony.db"

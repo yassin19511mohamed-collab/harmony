@@ -206,7 +206,7 @@ def test_offer_respects_scope_room_and_unlock_filters(client, couple):
 
 
 def test_stale_saved_flag_never_promotes_a_half_approved_memory(client, couple):
-    aya, bassem = couple["private_headers"]["Aya"], couple["private_headers"]["Bassem"]
+    aya = couple["private_headers"]["Aya"]
     room_id = couple["rooms"]["Communication Issues"]["id"]
     memory = _create(client, aya, OFFER, room_id)
 

@@ -119,7 +119,6 @@ class HeuristicProvider(AIProvider):
 
     # -- questions ---------------------------------------------------------
     def generate_questions(self, ctx: QuestionContext) -> list[dict]:
-        speaker = ctx.speaker
         listener = ctx.listener_name
         # Privacy rule: only topics both partners agreed to share may shape the
         # wording of a question. Private topic selections are never named,

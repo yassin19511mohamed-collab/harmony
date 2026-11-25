@@ -27,7 +27,7 @@ import math
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # Returned for a wrong PIN and for an unknown profile alike, so the response
 # never reveals whether the profile exists.

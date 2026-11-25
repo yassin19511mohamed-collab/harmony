@@ -540,11 +540,12 @@ def test_consent_rejects_non_boolean_payload(client, couple):
 
 
 def test_malformed_tokens_are_rejected_as_401(client, couple):
-    from app.security import _b64encode
     import hashlib
     import hmac
     import json
     import time
+
+    from app.security import _b64encode
 
     aya_id = couple["profiles"]["Aya"]["id"]
     secret = "test-secret-key-not-for-production"

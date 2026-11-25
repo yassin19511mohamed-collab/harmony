@@ -62,6 +62,8 @@ export async function api<T>(
 
   const response = await fetch(`${API_BASE}/api${path}`, {
     method: options.method ?? 'GET',
+    // The visitor cookie identifies which spaces belong to this browser.
+    credentials: 'include',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   })

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session as DbSession
 
 from .config import get_settings
@@ -36,6 +36,14 @@ def _profile_from_token(
     if profile is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown profile")
     return profile, payload
+
+
+def get_visitor_key(request: Request) -> str:
+    """The browser identity set by the visitor middleware."""
+    key = getattr(request.state, "visitor_key", None)
+    if not key:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Visitor identity missing")
+    return key
 
 
 def get_current_profile(

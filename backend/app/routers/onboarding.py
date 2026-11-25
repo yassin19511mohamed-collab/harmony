@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
 from ..deps import get_current_profile, get_partner, require_private_access
-from ..models import Couple, OnboardingAnswer, OnboardingState, Profile
+from ..models import OnboardingAnswer, OnboardingState, Profile
 from ..schemas import OnboardingIn
 from ..services.privacy import own_answers, partner_shared_topics, shared_answers, shared_topic_keys
 from ..topics import TOPIC_INDEX, topic_catalog

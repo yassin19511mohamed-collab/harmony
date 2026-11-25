@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from ..db import get_db
 from ..deps import get_couple, get_current_profile, has_private_access
-from ..models import Agreement, Couple, Memory, Profile, Report, Room, Session
+from ..models import Agreement, Couple, Profile, Report, Room, Session
 from ..schemas import agreement_out, memory_out, room_out
 from ..services.privacy import visible_memories
 from ..services.reports import progress_view, report_view

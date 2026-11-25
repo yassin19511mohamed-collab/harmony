@@ -12,10 +12,22 @@ dependencies = [
     "httpx>=0.27,<1.0",
 ]
 
+[project.optional-dependencies]
+postgres = [
+    "psycopg[binary]>=3.2,<4.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.2,<9.0",
 ]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -24,3 +36,8 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+# Pin the rule set: newer Ruff releases keep expanding their defaults, and lint
+# output should not change just because the tool was upgraded.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

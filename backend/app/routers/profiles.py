@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session as DbSession
 
 from ..config import get_settings
 from ..db import get_db
-from ..deps import get_couple, get_current_profile, get_partner, require_private_access
+from ..deps import (
+    get_couple,
+    get_current_profile,
+    get_visitor_key,
+    require_private_access,
+)
 from ..models import (
     Couple,
     Memory,
@@ -66,13 +71,21 @@ def _space_out(couple: Couple) -> dict:
 
 
 @router.get("/bootstrap/status")
-def bootstrap_status(db: DbSession = Depends(get_db)):
-    """What this device holds.
+def bootstrap_status(
+    visitor: str = Depends(get_visitor_key), db: DbSession = Depends(get_db)
+):
+    """What this browser holds.
 
-    One space is the normal case, but a shared device can carry several: the
-    door lists them so each couple keeps its own rooms, reports and tokens.
+    One space is the normal case, but a browser can carry several: the door
+    lists them so each couple keeps its own rooms, reports and tokens. Spaces
+    made by other browsers are invisible here.
     """
-    couples = db.query(Couple).order_by(Couple.id).all()
+    couples = (
+        db.query(Couple)
+        .filter(Couple.visitor_key == visitor)
+        .order_by(Couple.id)
+        .all()
+    )
     if not couples:
         return {"initialized": False, "couple": None, "profiles": [], "spaces": []}
     couple = couples[0]
@@ -84,8 +97,8 @@ def bootstrap_status(db: DbSession = Depends(get_db)):
     }
 
 
-def _create_space(db: DbSession, payload: BootstrapRequest) -> dict:
-    couple = Couple(name=payload.couple_name.strip())
+def _create_space(db: DbSession, payload: BootstrapRequest, visitor: str) -> dict:
+    couple = Couple(name=payload.couple_name.strip(), visitor_key=visitor)
     db.add(couple)
     db.flush()
 
@@ -118,16 +131,25 @@ def _create_space(db: DbSession, payload: BootstrapRequest) -> dict:
 
 
 @router.post("/bootstrap", response_model=dict, status_code=status.HTTP_201_CREATED)
-def bootstrap(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
-    if db.query(Couple).first() is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Harmony is already set up on this device")
-    return _create_space(db, payload)
+def bootstrap(
+    payload: BootstrapRequest,
+    visitor: str = Depends(get_visitor_key),
+    db: DbSession = Depends(get_db),
+):
+    existing = db.query(Couple).filter(Couple.visitor_key == visitor).first()
+    if existing is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Harmony is already set up in this browser")
+    return _create_space(db, payload, visitor)
 
 
 @router.post("/spaces", response_model=dict, status_code=status.HTTP_201_CREATED)
-def create_space(payload: BootstrapRequest, db: DbSession = Depends(get_db)):
-    """Add another couple to this device without touching the existing one."""
-    return _create_space(db, payload)
+def create_space(
+    payload: BootstrapRequest,
+    visitor: str = Depends(get_visitor_key),
+    db: DbSession = Depends(get_db),
+):
+    """Add another couple to this browser without touching the existing one."""
+    return _create_space(db, payload, visitor)
 
 
 @router.get("/me")
