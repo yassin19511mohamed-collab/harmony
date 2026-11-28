@@ -7,9 +7,18 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { api, authStore } from '../lib/api'
+import { ApiError, api, authStore } from '../lib/api'
 import { privateAuth } from '../lib/privateAuth'
-import type { Couple, Health, Language, Profile, Space } from '../lib/types'
+import type {
+  AccountInfo,
+  AccountStatus,
+  Couple,
+  Health,
+  Language,
+  Profile,
+  SessionPayload,
+  Space,
+} from '../lib/types'
 
 interface BootstrapPayload {
   couple_name: string
@@ -17,6 +26,15 @@ interface BootstrapPayload {
   partner_b_name: string
   partner_a_language: Language
   partner_b_language: Language
+}
+
+export interface SignUpInput {
+  email: string
+  password: string
+  display_name: string
+  language: Language
+  couple_name?: string
+  invite_token?: string
 }
 
 interface AppValue {
@@ -32,6 +50,9 @@ interface AppValue {
   apiToken: string | null
   needsUnlock: boolean
   health: Health | null
+  account: AccountInfo | null
+  seatsLeft: number | null
+  partnerJoined: boolean
   refreshStatus: () => Promise<void>
   refreshProfiles: () => Promise<void>
   bootstrap: (payload: BootstrapPayload) => Promise<void>
@@ -41,6 +62,11 @@ interface AppValue {
   setPin: (id: number, pin: string) => Promise<void>
   relock: () => void
   signOut: () => void
+  signOutEverywhere: () => Promise<void>
+  signIn: (email: string, password: string) => Promise<void>
+  signUp: (input: SignUpInput) => Promise<void>
+  acceptInvite: (token: string) => Promise<void>
+  createInvite: () => Promise<{ token: string; expires_at: string }>
   applyProfileUpdate: (profile: Profile) => void
 }
 
@@ -75,12 +101,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // privateAuth is the source of truth; the revision only forces a re-render.
   const [authRevision, setAuthRevision] = useState(0)
   const [health, setHealth] = useState<Health | null>(null)
+  const [account, setAccount] = useState<AccountInfo | null>(null)
+  const [seatsLeft, setSeatsLeft] = useState<number | null>(null)
+  const [partnerJoined, setPartnerJoined] = useState(false)
 
   const refreshStatus = useCallback(async () => {
-    const [status, healthInfo] = await Promise.all([
-      api<StatusResponse>('/bootstrap/status'),
+    // A signed-in account's space follows the token, not this browser, so the
+    // stored token travels with the status call.
+    const storedId = authStore.activeId()
+    const storedToken =
+      storedId !== null ? (authStore.tokens()[String(storedId)]?.token ?? null) : null
+    const [status, healthInfo, me] = await Promise.all([
+      api<StatusResponse>('/bootstrap/status', { token: storedToken }),
       api<Health>('/health').catch(() => null),
+      storedToken
+        ? api<AccountStatus>('/auth/me', { token: storedToken }).catch((caught: unknown) => {
+            // A revoked or expired token should not leave a dead session behind.
+            if (caught instanceof ApiError && caught.status === 401) authStore.clearToken(storedId!)
+            return null
+          })
+        : Promise.resolve(null),
     ])
+    setAccount(me?.account ?? null)
+    setSeatsLeft(me?.seats_left ?? null)
+    setPartnerJoined(me?.partner_joined ?? false)
     const nextSpaces = status.spaces ?? legacySpaces(status)
     setInitialized(status.initialized)
     setSpaces(nextSpaces)
@@ -267,7 +311,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthRevision((n) => n + 1)
     setTokenMap({})
     setActiveId(null)
+    setAccount(null)
+    setSeatsLeft(null)
+    setPartnerJoined(false)
   }, [])
+
+  const applySession = useCallback(
+    async (session: SessionPayload) => {
+      // The account proves who this is; the profile token is what the rest of
+      // the API already understands, so nothing downstream had to change.
+      authStore.setToken(session.profile.id, { token: session.token })
+      authStore.setActive(session.profile.id)
+      privateAuth.clearAll()
+      setAuthRevision((n) => n + 1)
+      setTokenMap(authStore.tokens())
+      setActiveId(session.profile.id)
+      setAccount(session.account)
+      setSeatsLeft(session.seats_left)
+      setPartnerJoined(session.partner_joined)
+      await refreshStatus()
+    },
+    [refreshStatus],
+  )
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const session = await api<SessionPayload>('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      })
+      await applySession(session)
+    },
+    [applySession],
+  )
+
+  const signUp = useCallback(
+    async (input: SignUpInput) => {
+      const session = await api<SessionPayload>('/auth/signup', {
+        method: 'POST',
+        body: input,
+      })
+      await applySession(session)
+    },
+    [applySession],
+  )
+
+  const acceptInvite = useCallback(
+    async (inviteToken: string) => {
+      const session = await api<SessionPayload>(`/invites/${inviteToken}/accept`, {
+        method: 'POST',
+        token: apiToken,
+      })
+      await applySession(session)
+    },
+    [apiToken, applySession],
+  )
+
+  const signOutEverywhere = useCallback(async () => {
+    await api('/auth/logout-all', { method: 'POST', token: apiToken })
+    signOut()
+  }, [apiToken, signOut])
+
+  const createInvite = useCallback(async () => {
+    return api<{ token: string; expires_at: string }>('/invites', {
+      method: 'POST',
+      token: apiToken,
+    })
+  }, [apiToken])
 
   const value: AppValue = {
     ready,
@@ -282,6 +392,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     apiToken,
     needsUnlock,
     health,
+    account,
+    seatsLeft,
+    partnerJoined,
     refreshStatus,
     refreshProfiles,
     bootstrap,
@@ -291,6 +404,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPin,
     relock,
     signOut,
+    signOutEverywhere,
+    signIn,
+    signUp,
+    acceptInvite,
+    createInvite,
     applyProfileUpdate,
   }
 

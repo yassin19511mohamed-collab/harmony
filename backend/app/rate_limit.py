@@ -111,6 +111,55 @@ def space_guard(client_host: str | None, secret: str, policy: LockoutPolicy) -> 
     return Guard(_address_key("spaces", client_host, secret), policy)
 
 
+@dataclass(frozen=True)
+class LoginPolicy:
+    """Budgets for sign-in.
+
+    The address budget is deliberately looser than the email budget: a shared
+    office or phone network must not lock everyone out because one person is
+    mistyping a password.
+    """
+
+    @staticmethod
+    def email() -> LockoutPolicy:
+        return LockoutPolicy(
+            max_failures=10, base_lockout_seconds=30.0, max_lockout_seconds=3600.0
+        )
+
+    @staticmethod
+    def address() -> LockoutPolicy:
+        return LockoutPolicy(
+            max_failures=30, base_lockout_seconds=30.0, max_lockout_seconds=3600.0
+        )
+
+
+def auth_guards(
+    email: str, client_host: str | None, secret: str, email_policy, ip_policy
+) -> tuple[Guard, ...]:
+    """Counters for a sign-in attempt: the address and the email itself.
+
+    Keying on the email (through a truncated HMAC) means rotating client
+    addresses does not give an attacker an unlimited budget against one
+    account, and the store still never holds a readable address.
+    """
+    guards = [
+        Guard(_address_key("email", email, secret), email_policy, clear_on_success=True)
+    ]
+    if client_host:
+        guards.append(Guard(_address_key("auth-ip", client_host, secret), ip_policy))
+    return tuple(guards)
+
+
+def invite_guard(client_host: str | None, secret: str) -> Guard | None:
+    """Budget for the calls that create rows without any token."""
+    if not client_host:
+        return None
+    return Guard(
+        _address_key("signup", client_host, secret),
+        LockoutPolicy(max_failures=8, base_lockout_seconds=60.0, max_lockout_seconds=3600.0),
+    )
+
+
 class UnlockLimiter:
     """Thread-safe failure counter with progressive, time-based lockouts."""
 

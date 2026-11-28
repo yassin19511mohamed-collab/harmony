@@ -13,6 +13,7 @@ from ..deps import (
     get_couple,
     get_current_profile,
     get_visitor_key,
+    optional_profile,
     require_private_access,
 )
 from ..models import (
@@ -45,30 +46,18 @@ from ..schemas import (
 from ..security import (
     PRIVATE_SCOPE,
     PROFILE_SCOPE,
-    create_token,
     hash_pin,
-    private_token_version,
     spend_pin_verification,
     verify_pin,
 )
 from ..services.reports import withdraw_consent
+from ..services.tokens import issue_token
 
 router = APIRouter(tags=["profiles"])
 
 
 def _issue_token(profile: Profile, scope: str) -> str:
-    settings = get_settings()
-    if scope == PRIVATE_SCOPE:
-        return create_token(
-            profile.id,
-            settings.secret_key,
-            settings.private_token_ttl_minutes,
-            scope=PRIVATE_SCOPE,
-            private_version=private_token_version(profile.pin_hash, settings.secret_key),
-        )
-    return create_token(
-        profile.id, settings.secret_key, settings.token_ttl_minutes, scope=PROFILE_SCOPE
-    )
+    return issue_token(profile, scope)
 
 
 def _space_out(couple: Couple) -> dict:
@@ -81,13 +70,16 @@ def _space_out(couple: Couple) -> dict:
 
 @router.get("/bootstrap/status")
 def bootstrap_status(
-    visitor: str = Depends(get_visitor_key), db: DbSession = Depends(get_db)
+    visitor: str = Depends(get_visitor_key),
+    db: DbSession = Depends(get_db),
+    current: Profile | None = Depends(optional_profile),
 ):
     """What this browser holds.
 
     One space is the normal case, but a browser can carry several: the door
     lists them so each couple keeps its own rooms, reports and tokens. Spaces
-    made by other browsers are invisible here.
+    made by other browsers are invisible here — except the space belonging to
+    the signed-in account, which is reachable from any device.
     """
     couples = (
         db.query(Couple)
@@ -95,6 +87,10 @@ def bootstrap_status(
         .order_by(Couple.id)
         .all()
     )
+    if current is not None and all(item.id != current.couple_id for item in couples):
+        owned = db.get(Couple, current.couple_id)
+        if owned is not None:
+            couples.append(owned)
     if not couples:
         return {"initialized": False, "couple": None, "profiles": [], "spaces": []}
     couple = couples[0]

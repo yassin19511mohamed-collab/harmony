@@ -57,6 +57,53 @@ class Couple(Base, TimestampMixin):
     )
 
 
+class Account(Base, TimestampMixin):
+    """A person who can sign in from any device.
+
+    ``session_version`` is bumped whenever every existing token must stop
+    working (password change, "sign out everywhere"). Tokens issued for an
+    account carry the version they were signed with, so revocation is a single
+    column write rather than a table of device sessions.
+    """
+
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    display_name: Mapped[str] = mapped_column(String(80))
+    session_version: Mapped[int] = mapped_column(Integer, default=1)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    profile: Mapped["Profile | None"] = relationship(
+        back_populates="account", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class Invitation(Base, TimestampMixin):
+    """A one-time link that seats a second person in a couple space.
+
+    Only a hash of the token is stored, so a database read cannot mint a
+    working invite link.
+    """
+
+    __tablename__ = "invitations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    couple_id: Mapped[int] = mapped_column(ForeignKey("couples.id", ondelete="CASCADE"), index=True)
+    created_by_profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accepted_by_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+
+    couple: Mapped[Couple] = relationship()
+
+
 class Profile(Base, TimestampMixin):
     __tablename__ = "profiles"
     __table_args__ = (UniqueConstraint("couple_id", "display_name", name="uq_profile_name"),)
@@ -67,9 +114,15 @@ class Profile(Base, TimestampMixin):
     language: Mapped[str] = mapped_column(String(12), default="en")
     avatar_color: Mapped[str] = mapped_column(String(16), default="mint")
     pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set when the profile signs in with an account. Device-mode profiles keep
+    # this empty and are reached through their browser instead.
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), unique=True, index=True, nullable=True
+    )
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     couple: Mapped[Couple] = relationship(back_populates="profiles")
+    account: Mapped[Account | None] = relationship(back_populates="profile")
 
     @property
     def pin_enabled(self) -> bool:

@@ -190,13 +190,48 @@ In production, unhandled errors return `{"detail": "Internal server error", "req
 and the details go to the server log only. Outside production the response keeps the
 exception type and message to make local debugging practical.
 
-### One space per browser
+### Accounts, or two phones
 
-Spaces are scoped to the browser that created them through the `harmony_visitor`
-cookie, so a public link does not show one couple's profiles to everyone who opens it.
-The cookie is an identifier only — profile tokens and PINs still gate private rows. It is
-per browser, not per person: clearing cookies starts a fresh space, and the same couple on
-two devices has two spaces until real accounts arrive.
+Two ways in, and they coexist:
+
+- **An account** — email and password. The person's space follows the account, so they can
+  sign in from any phone or computer. One partner creates the space and sends an
+  invitation link; the other joins with their own account. The link works once and expires
+  after seven days.
+- **A device profile** — no email, the original shared-browser flow. Spaces are scoped to
+  the browser that created them through the `harmony_visitor` cookie, so a public link does
+  not show one couple's profiles to everyone who opens it. Clearing cookies starts a fresh
+  space.
+
+Both paths end in the same place: a profile inside a couple space, holding a token. A PIN
+still guards private notes either way — signing in proves who you are, the PIN decides
+whether private rows open on a device someone else can pick up.
+
+Changing a password, or pressing "sign out everywhere", increments the account's
+`session_version`, which invalidates every token already handed out. A stolen token stops
+working at that moment.
+
+Passwords are PBKDF2-SHA256 (210k iterations) and at least 10 characters. There is no
+password reset by email yet: if someone forgets theirs, the account cannot be recovered.
+
+### Put it online (Render)
+
+The image builds the frontend and serves it from the same port as the API, so one web
+service is enough.
+
+1. Create a Render account, then **New → Blueprint** and point it at this repository.
+   `render.yaml` supplies the build, start command, health check and a generated
+   `HARMONY_SECRET_KEY`.
+2. Add a database: **New → Postgres** (free tier). Copy its **Internal Database URL** into
+   the web service's `HARMONY_DATABASE_URL`.
+3. Set `HARMONY_ENV=production` and `HARMONY_TRUSTED_PROXY_HOPS=1`.
+4. Optional: set `HARMONY_AI_PROVIDER` and `HARMONY_AI_API_KEY` (any OpenAI-compatible
+   provider). Without them the built-in heuristic provider answers in English only.
+5. Deploy, then open `/api/health` — it should report `{"status": "ok", "database": "ok"}`.
+
+Free Render web services sleep after inactivity; the first request after a pause takes a
+few seconds. Free Postgres instances have a storage cap and may expire, so export anything
+you want to keep.
 
 ### Deploy it somewhere
 
@@ -305,7 +340,9 @@ frontend/
 
 ## What works today
 
-- Couple bootstrap, two partner profiles, partner switching on one device.
+- Accounts: sign up, sign in from any device, change password, sign out everywhere, close
+  an account. Invitations seat the second partner with their own sign-in.
+- Device profiles: couple bootstrap, two partner profiles, partner switching on one device.
 - Topic onboarding with multiple topics, optional notes, per-topic sharing toggles, and a
   "shared between you" summary that never shows the partner's private notes.
 - Rooms with isolated history: sessions, reports, agreements, memories, and progress stay
@@ -321,16 +358,17 @@ frontend/
   archive, delete, and manual save.
 - Safety: a private per-session check-in for both partners; high risk blocks the joint
   session and returns individual guidance and resources to the person who reported it.
-- Settings: per-profile language, PIN, privacy notes, data deletion.
+- Settings: per-profile language, PIN, privacy notes, account email, invitation links,
+  password-less device sign-out, and data deletion.
 - Languages: English, Modern Standard Arabic, Egyptian Arabic, Saudi Arabic; each partner
   chooses their own. Questions and reports use the speaker's language; the joint report
   uses English unless both share a language.
 
 ## Not built yet
 
-- Individual accounts, partner invitations, and two-device sync (the schema already keys
-  everything by couple and profile so this does not require a rebuild).
-- Real authentication (email/OAuth) and server-side session revocation.
+- Email verification, password reset by email, OAuth sign-in.
+- Live two-device sync of an open session (each device reloads from the server; there is no
+  websocket).
 - Supabase/PostgreSQL deployment, row-level security, and storage.
 - Onboarding safety screening (the check-in currently runs before each session).
 - PDF export, voice sessions, iOS, and the research/reference system.

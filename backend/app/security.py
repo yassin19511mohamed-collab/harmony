@@ -44,13 +44,13 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-def hash_pin(pin: str) -> str:
+def hash_secret(pin: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, PBKDF2_ITERATIONS)
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${_b64encode(salt)}${_b64encode(digest)}"
 
 
-def verify_pin(pin: str, stored: str | None) -> bool:
+def verify_secret(pin: str, stored: str | None) -> bool:
     """Check a PIN against its stored hash.
 
     A profile without a hash has no PIN to verify, so this returns ``False``: an
@@ -82,8 +82,16 @@ def spend_pin_verification(pin: str) -> None:
     """
     global _DUMMY_PIN_HASH
     if _DUMMY_PIN_HASH is None:
-        _DUMMY_PIN_HASH = hash_pin(secrets.token_hex(16))
-    verify_pin(pin, _DUMMY_PIN_HASH)
+        _DUMMY_PIN_HASH = hash_secret(secrets.token_hex(16))
+    verify_secret(pin, _DUMMY_PIN_HASH)
+
+
+# PINs and account passwords go through the same PBKDF2 routine; the names
+# document intent at each call site.
+hash_pin = hash_secret
+verify_pin = verify_secret
+hash_password = hash_secret
+verify_password = verify_secret
 
 
 class TokenError(Exception):
@@ -107,7 +115,14 @@ def create_token(
     ttl_minutes: int,
     scope: str = PROFILE_SCOPE,
     private_version: str | None = None,
+    account: tuple[int, int] | None = None,
 ) -> str:
+    """Sign a profile token.
+
+    ``account`` carries (account id, session version) for profiles that belong
+    to an account. Bumping the account's version invalidates every token it
+    signed, which is how "sign out everywhere" and password changes revoke.
+    """
     if scope not in SCOPES:
         raise ValueError(f"Unknown token scope: {scope}")
     payload: dict = {
@@ -116,6 +131,8 @@ def create_token(
         "scope": scope,
         "nonce": secrets.token_hex(8),
     }
+    if account is not None:
+        payload["acc"], payload["ver"] = account[0], account[1]
     if scope == PRIVATE_SCOPE:
         payload["pv"] = private_version or ""
     body = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
@@ -157,6 +174,11 @@ def decode_token(token: str, secret: str, required_scope: str | None = None) -> 
         raise TokenError("token expired")
     if scope not in SCOPES:
         raise TokenError("invalid scope")
+    for claim in ("acc", "ver"):
+        if claim in payload and (
+            not isinstance(payload[claim], int) or isinstance(payload[claim], bool)
+        ):
+            raise TokenError("invalid account claims")
     if required_scope is not None and scope != required_scope:
         raise TokenError("insufficient token scope")
     return payload

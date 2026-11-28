@@ -18,7 +18,17 @@ from .ai import get_ai_provider
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .frontend import mount_frontend
-from .routers import activity, memories, onboarding, profiles, reports, rooms, safety, sessions
+from .routers import (
+    accounts,
+    activity,
+    memories,
+    onboarding,
+    profiles,
+    reports,
+    rooms,
+    safety,
+    sessions,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("harmony")
@@ -195,7 +205,17 @@ def health():
     }
 
 
-for module in (profiles, rooms, onboarding, sessions, reports, memories, safety, activity):
+for module in (
+    accounts,
+    profiles,
+    rooms,
+    onboarding,
+    sessions,
+    reports,
+    memories,
+    safety,
+    activity,
+):
     app.include_router(module.router, prefix="/api")
 
 # Optional single-origin local run: serve the built frontend if present. The

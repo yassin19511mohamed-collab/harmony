@@ -72,23 +72,35 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+# (table, column, DDL type) pairs added after the first release. ``create_all``
+# only creates missing tables, so an existing database needs these spelled out.
+_ADDED_COLUMNS = (
+    ("couples", "visitor_key", "VARCHAR(64)"),
+    ("profiles", "account_id", "INTEGER REFERENCES accounts(id) ON DELETE SET NULL"),
+)
+
+
 def _add_missing_columns() -> None:
     """Add columns introduced after a database was created.
 
-    ``create_all`` only creates missing tables, so an existing deployment would
-    otherwise keep a ``couples`` table without ``visitor_key``. SQLite and
-    PostgreSQL both accept ``ALTER TABLE ... ADD COLUMN``.
+    SQLite and PostgreSQL both accept ``ALTER TABLE ... ADD COLUMN``; the
+    indexes are created with ``IF NOT EXISTS`` so a rerun is harmless.
     """
     inspector = inspect(engine)
-    if "couples" not in inspector.get_table_names():
-        return
-    if "visitor_key" in {column["name"] for column in inspector.get_columns("couples")}:
-        return
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE couples ADD COLUMN visitor_key VARCHAR(64)"))
-        connection.execute(
-            text("CREATE INDEX IF NOT EXISTS ix_couples_visitor_key ON couples (visitor_key)")
-        )
+    tables = set(inspector.get_table_names())
+    for table, column, ddl in _ADDED_COLUMNS:
+        if table not in tables:
+            continue
+        if column in {item["name"] for item in inspector.get_columns(table)}:
+            continue
+        with engine.begin() as connection:
+            connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            connection.execute(
+                text(
+                    f"CREATE INDEX IF NOT EXISTS ix_{table}_{column} "
+                    f"ON {table} ({column})"
+                )
+            )
 
 
 def init_db() -> None:

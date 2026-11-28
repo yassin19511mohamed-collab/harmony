@@ -11,6 +11,38 @@ export interface Profile {
   last_active_at: string | null
 }
 
+export interface AccountInfo {
+  id: number
+  email: string
+  display_name: string
+}
+
+export interface AccountStatus {
+  account: AccountInfo | null
+  profile: Profile
+  couple: Couple
+  profiles: Profile[]
+  partner_joined: boolean
+  seats_left: number
+}
+
+export interface SessionPayload {
+  token: string
+  profile: Profile
+  account: AccountInfo
+  couple: Couple
+  profiles: Profile[]
+  partner_joined: boolean
+  seats_left: number
+}
+
+export interface InvitePreview {
+  couple_name: string
+  invited_by: string | null
+  expires_at: string
+  seats_left: number
+}
+
 export interface Couple {
   id: number
   name: string

@@ -119,7 +119,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="mt-6 space-y-4">
-          {partner && (
+          {partner ? (
             <button
               type="button"
               onClick={() => switchProfile(partner.id)}
@@ -131,6 +131,15 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
               <Icon name="arrow" className="h-3.5 w-3.5" />
             </button>
+          ) : (
+            <NavLink
+              to="/settings"
+              className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-mint-200 px-3 py-2.5 text-xs text-ink-500 transition hover:border-mint-300 hover:text-ink-900"
+            >
+              <Icon name="plus" className="h-4 w-4 text-mint-600" />
+              <span className="flex-1">Invite your partner</span>
+              <Icon name="arrow" className="h-3.5 w-3.5" />
+            </NavLink>
           )}
           <ProfileSwitcher />
           {health && (

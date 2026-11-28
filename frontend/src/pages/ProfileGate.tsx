@@ -58,9 +58,13 @@ export function ProfileGate() {
           ))}
         </div>
 
-        <Link to="/new-profiles" className="btn-ghost mt-6 w-full text-sm">
+        <Link to="/new-profiles" className="btn-ghost mt-4 w-full text-sm">
           <Icon name="plus" className="h-4 w-4" />
           Add new profiles
+        </Link>
+        <Link to="/signin" className="btn-ghost mt-2 w-full text-sm">
+          <Icon name="arrow" className="h-4 w-4" />
+          Sign in with an account
         </Link>
         <Disclaimer className="mt-6" />
       </div>

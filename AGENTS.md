@@ -100,6 +100,29 @@ Tests: `tests/test_rate_limit.py` (limiter units with a fake clock) and
 `client` fixture calls `unlock_limiter.reset()`, so limiter state cannot leak between
 tests.
 
+## Accounts sit on top of profiles, not instead of them
+
+An `Account` is the person; a `Profile` is their seat inside one couple space. Sign in
+issues the same profile token the device flow already used, so every existing endpoint and
+the PIN gate keep working untouched (`app/routers/accounts.py`, `app/services/tokens.py`).
+
+- `Profile.account_id` is nullable: device profiles made through `/api/bootstrap` have none.
+  A profile with an account cannot be deleted without deleting the account, and the account
+  row is what holds `session_version`.
+- Bumping `Account.session_version` invalidates every token already issued. Password change
+  and "sign out everywhere" both bump it; the password change then returns a fresh token so
+  the current device stays signed in.
+- Invitation tokens are stored as SHA-256 hashes only, single use, seven days. The raw token
+  is shown once at creation time. Anyone holding the link can take the second seat, which
+  the UI says out loud.
+- `/api/bootstrap/status` takes an optional bearer token so a space belonging to the account
+  appears even in a browser that never made it.
+- Sign-in throttling keys on a truncated HMAC of the email as well as the client address, so
+  rotating addresses does not buy unlimited guesses against one account. Unknown email and
+  wrong password both spend a dummy PBKDF2 verification and return the same message.
+- No email verification and no password reset by email. `DELETE /auth/me` requires the
+  password again and leaves the partner's profile and the shared history alone.
+
 ## Empty start every space makes its own content
 
 `POST /bootstrap` creates the couple and the two partner profiles, nothing else. Rooms are

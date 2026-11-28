@@ -13,6 +13,7 @@ import { SessionReviewPage } from './pages/SessionReview'
 import { ReportDetail, Reports } from './pages/Reports'
 import { Memories } from './pages/Memories'
 import { Settings } from './pages/Settings'
+import { AcceptInvite, SignIn, SignUp } from './pages/Auth'
 
 function Splash() {
   return (
@@ -31,6 +32,11 @@ function Shell() {
   const { ready, initialized, activeProfile, needsUnlock } = useApp()
   const location = useLocation()
   if (!ready) return <Splash />
+  // Sign-in, sign-up and invitation links work before any space exists in this
+  // browser, because an account can bring its space with it.
+  if (location.pathname.startsWith('/signin')) return <SignIn />
+  if (location.pathname.startsWith('/signup')) return <SignUp />
+  if (location.pathname.startsWith('/invite/')) return <AcceptInvite />
   if (!initialized) return <Setup />
   if (location.pathname === '/new-profiles') return <Setup mode="add" />
   if (!activeProfile) return <ProfileGate />

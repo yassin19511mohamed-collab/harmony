@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from .config import get_settings
 from .db import get_db
-from .models import Couple, Profile
+from .models import Account, Couple, Profile
 from .security import (
     PRIVATE_SCOPE,
     TokenError,
@@ -35,6 +35,14 @@ def _profile_from_token(
     profile = db.get(Profile, payload["sub"])
     if profile is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown profile")
+    if "acc" in payload:
+        # Account-backed profiles are revocable: a password change or "sign out
+        # everywhere" bumps session_version and every older token dies with it.
+        account = db.get(Account, payload["acc"])
+        if account is None or account.id != profile.account_id:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown account")
+        if payload.get("ver") != account.session_version:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session ended")
     return profile, payload
 
 
@@ -53,6 +61,24 @@ def client_address(request: Request) -> str | None:
         if len(parts) >= hops:
             return parts[-hops]
     return request.client.host if request.client else None
+
+
+def optional_profile(
+    authorization: str | None = Header(default=None),
+    db: DbSession = Depends(get_db),
+) -> Profile | None:
+    """The profile named by a token, or None when the caller has no valid one.
+
+    Used where an anonymous caller is legitimate — the door's status call — but
+    a signed-in caller should also see their account's space.
+    """
+    if not authorization:
+        return None
+    try:
+        profile, _payload = _profile_from_token(authorization, db, required_scope=None)
+    except HTTPException:
+        return None
+    return profile
 
 
 def get_visitor_key(request: Request) -> str:

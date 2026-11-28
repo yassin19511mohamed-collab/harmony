@@ -20,6 +20,9 @@ export function Settings() {
     applyProfileUpdate,
     refreshProfiles,
     signOut,
+    signOutEverywhere,
+    createInvite,
+    account,
     relock,
   } = useApp()
 
@@ -28,6 +31,9 @@ export function Settings() {
   const [pin, setPin] = useState('')
   const [confirmText, setConfirmText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null)
+  const [inviteExpiry, setInviteExpiry] = useState<string | null>(null)
+  const [accountPassword, setAccountPassword] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -88,14 +94,43 @@ export function Settings() {
       setError('Type DELETE to confirm.')
       return
     }
+    if (account && !accountPassword) {
+      setError('Enter your password to close the account.')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
-      await api('/me', { method: 'DELETE' })
+      if (account) {
+        await api('/auth/me', { method: 'DELETE', body: { password: accountPassword } })
+      } else {
+        await api('/me', { method: 'DELETE' })
+      }
       signOut()
       await refreshProfiles()
     } catch (caught) {
       setError(errorMessage(caught))
+      setBusy(false)
+    }
+  }
+
+  const makeInvite = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const invite = await createInvite()
+      const url = `${window.location.origin}/invite/${invite.token}`
+      setInviteUrl(url)
+      setInviteExpiry(invite.expires_at)
+      try {
+        await navigator.clipboard.writeText(url)
+        setMessage('Invitation link copied. Send it to your partner.')
+      } catch {
+        setMessage('Invitation link ready. Copy it below.')
+      }
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
       setBusy(false)
     }
   }
@@ -223,11 +258,24 @@ export function Settings() {
                 only when both of you agree; otherwise the report paraphrases.
               </li>
             </ul>
+            {account && (
+              <div className="mt-5 flex flex-wrap gap-2">
+                <input
+                  className="field max-w-[220px] border-red-200"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Your password"
+                  value={accountPassword}
+                  onChange={(event) => setAccountPassword(event.target.value)}
+                />
+              </div>
+            )}
             <div className="mt-5 rounded-2xl border border-red-100 bg-red-50/60 p-4">
               <p className="text-sm font-semibold text-red-700">Delete my data</p>
               <p className="mt-1 text-xs leading-relaxed text-red-600/80">
-                This permanently removes your profile, private topics, private memories and safety
-                checks. Joint reports remain for your partner, without your profile attached.
+                {account
+                  ? 'This closes your sign-in and removes your profile, private topics and private memories. Your partner keeps the shared history, without your profile attached.'
+                  : 'This permanently removes your profile, private topics, private memories and safety checks. Joint reports remain for your partner, without your profile attached.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <input
@@ -237,7 +285,7 @@ export function Settings() {
                   onChange={(event) => setConfirmText(event.target.value)}
                 />
                 <button type="button" className="btn-danger" onClick={deleteMyData} disabled={busy}>
-                  Delete my data
+                  {account ? 'Close my account' : 'Delete my data'}
                 </button>
               </div>
             </div>
@@ -315,6 +363,61 @@ export function Settings() {
               Harmony uses a provider-independent AI layer. A local rule-based provider is used by
               default, so the app works without an API key or paid service.
             </p>
+          </section>
+
+          <section className="card p-6">
+            <h2 className="section-title">Sign-in and devices</h2>
+            {account ? (
+              <>
+                <p className="mt-1 text-sm text-ink-500">
+                  Signed in as <span className="font-medium text-ink-700">{account.email}</span>
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-ink-400">
+                  This account works on any phone or computer. Your PIN below still guards your
+                  private notes on a shared device.
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-xs leading-relaxed text-ink-400">
+                This profile lives in this browser only. Create an account to sign in from your own
+                phone as well.
+              </p>
+            )}
+
+            <div className="mt-4 rounded-2xl border border-mint-100 bg-mint-50/60 p-4">
+              <p className="text-sm font-semibold">
+                {partner ? 'Your partner is here' : 'Invite your partner'}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                {partner
+                  ? 'They have their own sign-in and their own private notes.'
+                  : 'They join with their own sign-in, from their own phone. The link works once and expires in seven days.'}
+              </p>
+              {!partner && (
+                <div className="mt-3">
+                  <button type="button" className="btn-secondary text-xs" onClick={makeInvite} disabled={busy}>
+                    <Icon name="users" className="h-4 w-4" /> Create invitation link
+                  </button>
+                  {inviteUrl && (
+                    <div className="mt-3">
+                      <input className="field text-xs" readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} />
+                      {inviteExpiry && (
+                        <p className="mt-1.5 text-xs text-ink-400">
+                          Expires {new Date(inviteExpiry).toLocaleDateString()}. Anyone with this
+                          link can take the second seat, so send it privately.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {account && (
+              <button type="button" className="btn-ghost mt-4 text-xs" onClick={() => void signOutEverywhere()}>
+                <Icon name="logout" className="h-4 w-4" /> Sign out everywhere
+              </button>
+            )}
           </section>
 
           <section className="card p-6">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { errorMessage } from '../lib/api'
 import { LANGUAGES } from '../lib/languages'
@@ -129,6 +129,23 @@ export function Setup({ mode = 'setup' }: { mode?: 'setup' | 'add' }) {
             </button>
           )}
           <Disclaimer />
+          {!adding && (
+            <div className="rounded-2xl border border-mint-100 bg-white p-4 text-sm">
+              <p className="font-medium">Two phones?</p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                Profiles here share one browser. With an account, each of you signs in from your
+                own phone and still uses the same space.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <Link to="/signup" className="btn-secondary px-3 py-1.5 text-xs">
+                  Create an account
+                </Link>
+                <Link to="/signin" className="btn-ghost px-3 py-1.5 text-xs">
+                  Sign in
+                </Link>
+              </div>
+            </div>
+          )}
         </form>
       </div>
     </div>

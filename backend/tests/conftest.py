@@ -23,6 +23,7 @@ from app.config import get_settings  # noqa: E402
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rate_limit import space_limiter, unlock_limiter  # noqa: E402
+from app.routers.accounts import login_limiter, signup_limiter  # noqa: E402
 
 # Bootstrap no longer creates rooms: a new space starts empty so nothing appears
 # that the couple did not make. Tests that need rooms create these.
@@ -57,6 +58,8 @@ def client():
     # Rate-limit state is process-local, so it must not leak between tests.
     unlock_limiter.reset()
     space_limiter.reset()
+    login_limiter.reset()
+    signup_limiter.reset()
     get_settings.cache_clear()
     with TestClient(app) as test_client:
         yield test_client

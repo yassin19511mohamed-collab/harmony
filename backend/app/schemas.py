@@ -7,6 +7,7 @@ review.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -58,6 +59,68 @@ class TokenResponse(BaseModel):
     private_token: str | None = None
     pin_required: bool = False
     profile: dict
+
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+$")
+MIN_PASSWORD_LENGTH = 10
+
+
+def normalize_email(value: str) -> str:
+    """Lower-case and trim an address, and reject anything that is not one.
+
+    Deliberately a shape check, not RFC 5322 theatre: the address is not
+    verified until a mailer exists, and over-strict rules reject real people.
+    """
+    email = value.strip().lower()
+    if len(email) > 254 or not EMAIL_PATTERN.match(email):
+        raise ValueError("Enter a valid email address")
+    return email
+
+
+class SignupRequest(BaseModel):
+    email: str
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    display_name: str = Field(min_length=1, max_length=80)
+    language: Language = DEFAULT_LANGUAGE
+    # Only used when this is the first profile of a new couple.
+    couple_name: str | None = Field(default=None, min_length=1, max_length=120)
+    invite_token: str | None = Field(default=None, min_length=8, max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return normalize_email(value)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        try:
+            return normalize_email(value)
+        except ValueError:
+            # Do not tell an attacker that the address is malformed before the
+            # password is even checked; the login will simply fail.
+            return value.strip().lower()
+
+
+class AccountUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=80)
+    language: Language | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class PasswordConfirm(BaseModel):
+    """Re-authentication for destructive actions."""
+
+    password: str = Field(max_length=128)
 
 
 class RoomCreate(BaseModel):
