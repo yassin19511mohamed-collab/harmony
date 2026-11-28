@@ -1,6 +1,12 @@
-# Free-tier deployment: one container serves the built frontend and the API.
-# Point HARMONY_DATABASE_URL at a Postgres instance (Supabase or Render) or the
-# container's SQLite file disappears on every deploy.
+# One click creates the web service, its Postgres database and the signing key:
+#   https://render.com/deploy?repo=https://github.com/yassin19511mohamed-collab/harmony
+# The container serves the built frontend and the API on one port.
+databases:
+  - name: harmony-db
+    plan: free
+    databaseName: harmony
+    user: harmony
+
 services:
   - type: web
     name: harmony
@@ -22,8 +28,9 @@ services:
       - key: HARMONY_TRUSTED_PROXY_HOPS
         value: "1"
       - key: HARMONY_DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: harmony-db
+          property: connectionString
+      # Keyless offline provider: English only until a real model is connected.
       - key: HARMONY_AI_PROVIDER
         value: heuristic
-      - key: HARMONY_AI_API_KEY
-        sync: false

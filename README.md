@@ -216,22 +216,25 @@ password reset by email yet: if someone forgets theirs, the account cannot be re
 
 ### Put it online (Render)
 
-The image builds the frontend and serves it from the same port as the API, so one web
-service is enough.
+One link creates everything: the web service, its Postgres database and the signing key.
+Nothing to type in.
 
-1. Create a Render account, then **New → Blueprint** and point it at this repository.
-   `render.yaml` supplies the build, start command, health check and a generated
-   `HARMONY_SECRET_KEY`.
-2. Add a database: **New → Postgres** (free tier). Copy its **Internal Database URL** into
-   the web service's `HARMONY_DATABASE_URL`.
-3. Set `HARMONY_ENV=production` and `HARMONY_TRUSTED_PROXY_HOPS=1`.
-4. Optional: set `HARMONY_AI_PROVIDER` and `HARMONY_AI_API_KEY` (any OpenAI-compatible
-   provider). Without them the built-in heuristic provider answers in English only.
-5. Deploy, then open `/api/health` — it should report `{"status": "ok", "database": "ok"}`.
+1. Open **https://render.com/deploy?repo=https://github.com/yassin19511mohamed-collab/harmony**
+   and sign in with GitHub (free, no card).
+2. Press **Apply**. Render reads `render.yaml`, builds the image, creates the database and
+   starts the app. It takes a few minutes.
+3. The app is live at `https://harmony-<something>.onrender.com`. Open `/api/health` to
+   confirm: `{"status": "ok", "database": "ok"}`.
 
-Free Render web services sleep after inactivity; the first request after a pause takes a
-few seconds. Free Postgres instances have a storage cap and may expire, so export anything
-you want to keep.
+Sign in with GitHub email/password there exactly as on the preview link. Data survives
+redeploys because it lives in the Render database, not in the container.
+
+Free-tier caveats: the service sleeps after ~15 minutes of no traffic and the next visit
+takes a few seconds; free Postgres has a storage cap and Render deletes it after 30 days of
+inactivity. For a couple actually using it, that is normally fine.
+
+Add a real AI model later by setting `HARMONY_AI_PROVIDER=openai`, `HARMONY_AI_API_KEY` and
+`HARMONY_AI_BASE_URL` in the Render dashboard; no redeploy needed, just a restart.
 
 ### Deploy it somewhere
 
