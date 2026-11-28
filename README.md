@@ -229,9 +229,20 @@ Nothing to type in.
 Sign in with GitHub email/password there exactly as on the preview link. Data survives
 redeploys because it lives in the Render database, not in the container.
 
-Free-tier caveats: the service sleeps after ~15 minutes of no traffic and the next visit
-takes a few seconds; free Postgres has a storage cap and Render deletes it after 30 days of
-inactivity. For a couple actually using it, that is normally fine.
+Free-tier caveats, said plainly: the service spins down after 15 minutes without traffic,
+so the next visit shows a loading page for about a minute. Free Render Postgres **expires
+30 days after creation**, then has a 14-day grace period before Render deletes it.
+
+For a link that lasts, point `HARMONY_DATABASE_URL` at a database that does not expire.
+Supabase and Neon both have free tiers that stay alive, and the PRD already names Supabase:
+
+1. Create a Supabase project, then **Project Settings → Database → Connection string → URI**.
+2. In Render, open the `harmony` service → **Environment** → edit `HARMONY_DATABASE_URL` →
+   paste that URI. Save; the service restarts and creates its tables on boot.
+3. Optional: delete the Render database in the dashboard so it stops counting.
+
+Copy the partner profiles, rooms and reports before switching if the couple already has
+data in the old database: they are in different databases, so nothing carries over.
 
 Add a real AI model later by setting `HARMONY_AI_PROVIDER=openai`, `HARMONY_AI_API_KEY` and
 `HARMONY_AI_BASE_URL` in the Render dashboard; no redeploy needed, just a restart.
